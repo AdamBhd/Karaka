@@ -27,10 +27,10 @@ func _run() -> void:
 	main._on_keyword(0)
 	await _frames(5)
 	_shot("02_tutoriel_ligne")
-	main._on_execute()
+	await main._on_execute()
 	await _frames(5)
 	# tour 3 : phrase invalide avec intellisense
-	main._on_execute()   # tour 2 : passe
+	await main._on_execute()   # tour 2 : passe
 	await _frames(5)
 	main._on_keyword(1)  # moi
 	var idx := _hand_index(GameState.combat, &"proteger")
@@ -47,8 +47,26 @@ func _run() -> void:
 		e.hp = 1
 	main._on_place(_hand_index(c, &"frapper"))
 	main._on_keyword(0)
-	main._on_execute()
+	await main._on_execute()
 	await _frames(10)
+
+	# combat 1 (deux process_zombie) : résolution du tour en étapes visibles
+	c = GameState.combat
+	c.hand[0] = Content.token(&"proteger")
+	c.changed.emit()
+	main._on_place(0)
+	main._on_keyword(1)   # moi
+	main._on_execute()    # pas d'await : on capture pendant la résolution
+	await get_tree().create_timer(0.4).timeout
+	_shot("04a_bouclier_apres_phrase")
+	await _wait_acting(0)
+	_shot("04b_ennemi_1_agit")
+	await _wait_acting(1)
+	_shot("04c_ennemi_2_agit")
+	await _wait_resolved()
+	await _frames(5)
+	_shot("04d_nouveau_tour")
+
 	c = GameState.combat
 	for e in c.enemies:
 		e.hp = 0
@@ -61,7 +79,7 @@ func _run() -> void:
 		fi = 0
 	main._on_place(fi)
 	main._on_keyword(0)
-	main._on_execute()
+	await main._on_execute()
 	await _frames(10)
 	_shot("04_recompense")
 	var run := GameState.run
@@ -103,10 +121,30 @@ func _run() -> void:
 	main._on_place(1)
 	await _frames(5)
 	_shot("06_phrase_complexe")
-	main._on_execute()
+	await main._on_execute()
 	await _frames(8)
 	_shot("07_execute")
 	get_tree().quit()
+
+
+## Attend que l'ennemi n° index soit mis en évidence (il va agir).
+func _wait_acting(index: int) -> void:
+	var main: Node = get_parent()
+	for i in 600:
+		if main._acting_enemy == index:
+			return
+		await get_tree().process_frame
+	push_warning("capture : l'ennemi %d n'a jamais agi" % index)
+
+
+## Attend la fin de la résolution du tour.
+func _wait_resolved() -> void:
+	var main: Node = get_parent()
+	for i in 600:
+		if not main._input_locked():
+			return
+		await get_tree().process_frame
+	push_warning("capture : la résolution du tour ne se termine pas")
 
 
 func _hand_index(c: Combat, id: StringName) -> int:

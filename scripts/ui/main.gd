@@ -70,6 +70,9 @@ var _pending_feature: StringName = &""
 var _relic_choices: Array = []
 var _ide_body: Array[StringName] = []
 var _keywords: Array[TokenDef] = []
+## Résolution du tour en cours d'affichage (entrées bloquées), et ennemi qui agit (-1 sinon).
+var _resolving_ui: bool = false
+var _acting_enemy: int = -1
 
 
 func _ready() -> void:
@@ -364,6 +367,7 @@ func _colored(t: TokenDef) -> String:
 
 func _on_combat_started(c: Combat) -> void:
 	combat = c
+	_acting_enemy = -1
 	combat.log_line.connect(_append)
 	combat.changed.connect(_refresh)
 	combat.command_failed.connect(_on_command_failed)
@@ -462,8 +466,15 @@ func _refresh_enemies() -> void:
 		var p := PanelContainer.new()
 		p.custom_minimum_size = Vector2(196 if combat.enemies.size() > 3 else 260, 0)
 		var selected := i == target and e.alive()
+		var acting := i == _acting_enemy and e.alive()
 		var border: Color = FAINT if not e.alive() else (Color.WHITE if selected else (ERR if e.kind == "boss" else ENEMY_COL))
-		p.add_theme_stylebox_override("panel", _box(Color("#101a12") if selected else PANEL, border, 2 if selected else 1))
+		var bg: Color = Color("#101a12") if selected else PANEL
+		var width := 2 if selected else 1
+		if acting:
+			border = WARN
+			bg = Color("#241808")
+			width = 3
+		p.add_theme_stylebox_override("panel", _box(bg, border, width))
 		p.mouse_filter = MOUSE_FILTER_STOP
 		p.gui_input.connect(_on_enemy_input.bind(i))
 		p.mouse_default_cursor_shape = CURSOR_POINTING_HAND
@@ -474,7 +485,10 @@ func _refresh_enemies() -> void:
 		r.add_theme_font_size_override("normal_font_size", 13)
 		var t: String
 		if e.alive():
-			t = "[color=#%s]> %s.exe[/color]%s\nPV %s %d/%d" % [_hex(ENEMY_COL), e.name, "  [color=#ffffff]< cible[/color]" if selected else "", _bar(e.hp, e.max_hp, 10), e.hp, e.max_hp]
+			var tag := "  [color=#%s]< cible[/color]" % _hex(Color.WHITE) if selected else ""
+			if acting:
+				tag = "  [color=#%s]>> agit[/color]" % _hex(WARN)
+			t = "[color=#%s]> %s.exe[/color]%s\nPV %s %d/%d" % [_hex(ENEMY_COL), e.name, tag, _bar(e.hp, e.max_hp, 10), e.hp, e.max_hp]
 			var status: PackedStringArray = []
 			if e.shield > 0:
 				status.append("[color=#%s]bouclier %d[/color]" % [_hex(CAT_COLORS["CIBLE"]), e.shield])
@@ -507,8 +521,8 @@ func _refresh_line() -> void:
 			l.text = "[ __ ]"
 			l.add_theme_color_override("font_color", FAINT)
 			line_row.add_child(l)
-	exec_button.disabled = combat.over
-	clear_button.disabled = combat.over or combat.line.is_empty()
+	exec_button.disabled = combat.over or _input_locked()
+	clear_button.disabled = combat.over or _input_locked() or combat.line.is_empty()
 
 
 func _refresh_keywords() -> void:
@@ -519,7 +533,7 @@ func _refresh_keywords() -> void:
 	for i in _keywords.size():
 		var key := Content.KEYWORD_KEYS[i] if i < Content.KEYWORD_KEYS.length() else ""
 		var b := _token_button(_keywords[i], key)
-		b.disabled = full or combat.over
+		b.disabled = full or combat.over or _input_locked()
 		b.pressed.connect(_on_keyword.bind(i))
 		keyword_row.add_child(b)
 
@@ -535,8 +549,9 @@ func _refresh_hand() -> void:
 		if combat.hand_used[i]:
 			b.modulate = Color(1, 1, 1, 0.3)
 			b.tooltip_text += "\n(sur la ligne : clic pour la retirer)"
+			b.disabled = _input_locked()
 		else:
-			b.disabled = full or combat.over
+			b.disabled = full or combat.over or _input_locked()
 		b.pressed.connect(_on_place.bind(i))
 		b.gui_input.connect(_on_hand_input.bind(i))
 		hand_row.add_child(b)
@@ -545,6 +560,12 @@ func _refresh_hand() -> void:
 func _refresh_status() -> void:
 	if combat.over:
 		status_label.text = ""
+		return
+	if _input_locked():
+		var who := "fin de ton tour"
+		if _acting_enemy >= 0 and _acting_enemy < combat.enemies.size():
+			who = "%s.exe s'exécute" % combat.enemies[_acting_enemy].name
+		status_label.text = "[color=#%s]tour ennemi : %s...[/color]" % [_hex(WARN), _escape(who)]
 		return
 	if combat.has_intellisense() and not combat.line.is_empty():
 		var p := combat.preview()
@@ -599,37 +620,86 @@ func _escape(text: String) -> String:
 
 # ================================================================ entrées
 
+## Vrai pendant la résolution du tour : toutes les entrées du joueur sont ignorées.
+func _input_locked() -> bool:
+	return _resolving_ui or (combat != null and combat.resolving)
+
+
 func _on_place(i: int) -> void:
-	if combat and combat.place_from_hand(i):
+	if combat and not _input_locked() and combat.place_from_hand(i):
 		sfx.play("key", -4.0)
 
 
 func _on_keyword(i: int) -> void:
-	if combat and i < _keywords.size() and combat.place_keyword(_keywords[i]):
+	if combat and not _input_locked() and i < _keywords.size() and combat.place_keyword(_keywords[i]):
 		sfx.play("key", -6.0)
 
 
 func _on_unplace(i: int) -> void:
-	if combat and combat.unplace(i):
+	if combat and not _input_locked() and combat.unplace(i):
 		sfx.play("key", -8.0)
 
 
 func _on_discard(i: int) -> void:
-	if combat and combat.discard_from_hand(i):
+	if combat and not _input_locked() and combat.discard_from_hand(i):
 		sfx.play("shield", -4.0)
 
 
 func _on_clear() -> void:
-	if combat and not combat.line.is_empty():
+	if combat and not _input_locked() and not combat.line.is_empty():
 		combat.clear_line()
 		sfx.play("key", -8.0)
 
 
+## Joue la phrase, puis la fin du tour étape par étape (avec des pauses pour voir chaque effet).
+## Peut être attendue (await) : elle se termine quand le joueur peut rejouer.
 func _on_execute() -> void:
-	if combat == null or combat.over or overlay.visible:
+	if combat == null or combat.over or overlay.visible or _input_locked():
 		return
 	sfx.play("enter")
-	combat.execute()
+	var c := combat
+	_resolving_ui = true
+	c.play_line()
+	_refresh()   # en-tête à jour : bouclier, registres, PV après la phrase
+	if c.resolving:
+		await _pause(Content.TURN_PAUSE_AFTER_LINE)
+	while c.resolving and combat == c:
+		var next := c.upcoming_step()
+		match next["step"]:
+			Combat.Step.END_OF_PLAYER_TURN:
+				var a_un_effet := _end_of_turn_has_effect(c)
+				c.next_step()
+				if a_un_effet:
+					await _pause(Content.TURN_PAUSE_AFTER_BURN)
+			Combat.Step.ENEMY:
+				_acting_enemy = next["index"]
+				_refresh()
+				await _pause(Content.TURN_PAUSE_BEFORE_ENEMY)
+				if combat != c:
+					break
+				c.next_step()
+				await _pause(Content.TURN_PAUSE_AFTER_ENEMY)
+				_acting_enemy = -1
+			_:
+				c.next_step()
+	_acting_enemy = -1
+	_resolving_ui = false
+	if combat == c:
+		_refresh()
+
+
+## La brûlure ou garbage_collector vont-ils faire quelque chose? (sinon, pas de pause)
+func _end_of_turn_has_effect(c: Combat) -> bool:
+	if c.run.has_relic(&"garbage_collector") and c.hand.size() > 0:
+		return true
+	for e in c.enemies:
+		if e.alive() and e.burn > 0:
+			return true
+	return false
+
+
+func _pause(seconds: float) -> void:
+	await get_tree().create_timer(seconds).timeout
 
 
 func _on_hand_input(event: InputEvent, i: int) -> void:
@@ -639,13 +709,16 @@ func _on_hand_input(event: InputEvent, i: int) -> void:
 
 func _on_enemy_input(event: InputEvent, i: int) -> void:
 	if event is InputEventMouseButton and event.is_pressed() and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-		if combat:
+		if combat and not _input_locked():
 			combat.select_target(i)
 			sfx.play("key", -10.0)
 
 
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.is_pressed() or event.is_echo() or overlay.visible or combat == null:
+		return
+	if _input_locked():
+		get_viewport().set_input_as_handled()   # entrées ignorées pendant la résolution du tour
 		return
 	var k := event as InputEventKey
 	var handled := true
