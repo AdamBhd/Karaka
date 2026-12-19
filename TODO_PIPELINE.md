@@ -557,22 +557,27 @@ Contexte : `run_tests.gd` ne couvre que `scripts/core/` (headless sans scène). 
 
 À préciser avant de commencer : approche légère compatible CI headless (instanciation de `scenes/main.tscn` dans un script dédié ou vérification unitaire après extraction de la logique d'état de résolution).
 
-### T-028 · Renommer en anglais les identifiants encore en français
+### T-028 · Identifiants de données en français (jetons, reliques, catégories)
 
-- Statut : à faire
+- Statut : décision requise
 - Priorité : P3
 - Assignée à : -
 - Dépend de : T-003
-- Fichiers probables : `tests/run_tests.gd`, et les fichiers que liste le compte rendu de T-003
+- Fichiers probables : `scripts/data/content.gd`, `scripts/ui/main.gd`, `tests/`, `scripts/debug/capture.gd`
 
-Contexte : décision d'Adam du 2026/12/19 (synthèse T-003) : les identifiants du code sont en anglais partout ; les commentaires et les textes du jeu restent en français. La règle de `AGENTS.md` et d'`ARCHITECTURE.md` est mise à jour dans T-003, mais quelques identifiants en français existaient déjà avant.
+Contexte : décision d'Adam du 2026/12/19 (synthèse T-003) : identifiants du code en anglais, commentaires et textes du jeu en français. L'implémenteur de T-003 a vérifié sur `main` : aucune fonction, variable ou constante n'est en français. Il ne reste que des identifiants de **données** :
+- identifiants de jetons (`&"frapper"`, `&"bruler"`, `&"proteger"`, `&"reparer"`, `&"ennemis"`, `&"puissant"`, `&"surcharge"`, `&"c_pv_bas"`, `&"c_brule"`, `&"c_bouclier"`, `&"pour2"`, `&"pour3"`, `&"ennemi"`, `&"moi"`, `&"tant_que"`, `&"si"`, `&"faire"`, `&"pv"`), utilisés aussi dans les tests, le bot, `capture.gd` et `TUTORIAL_DECK` ;
+- identifiants de reliques (`boucle_for`, `boucle_while`, `boucle_do_while`, `pile_appels`, `optimiseur`) ;
+- catégories de grammaire (`CIBLE`, `SI`, `TANTQUE`, `FAIRE`, `BOUCLE`), utilisées aussi dans `CAT_COLORS`.
 
-À faire :
-- Renommer en anglais les identifiants en français existants (liste dans le compte rendu de T-003 et dans la PR de T-003), sans changer aucune logique.
+Notes (options pour Adam) :
+- Option A : on les laisse en français. Ce sont des données proches des textes affichés (souvent égales au libellé), pas des noms de code. Aucun travail.
+- Option B : on les renomme en anglais (`strike`, `burn`…), les libellés affichés restent en français. Gros renommage de chaînes dans tout le dépôt, et futurs fichiers de sauvegarde à migrer si des sauvegardes existent d'ici là.
+- Option C : seules les catégories de grammaire passent en anglais (`TARGET`, `IF`, `WHILE`…), car elles servent de constantes dans le code.
 
-Critères d'acceptation :
-- [ ] Plus aucun identifiant en français dans `scripts/` et `tests/` (les textes affichés et les commentaires restent en français).
+Critères d'acceptation (si B ou C) :
 - [ ] Avec la même graine, le bot obtient exactement les mêmes résultats qu'avant.
+- [ ] Les textes affichés au joueur ne changent pas.
 - [ ] Les tests passent et le résumé est dans la PR.
 
 ## Terminé
