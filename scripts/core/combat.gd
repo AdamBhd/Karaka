@@ -265,7 +265,6 @@ func play_line() -> void:
 		changed.emit()
 		return
 	_end_player_turn()
-	changed.emit()
 
 
 ## Joue toutes les étapes restantes de la résolution, sans attendre.
@@ -479,6 +478,7 @@ func _damage_player(amount: int, source: String, ignore_shield: bool = false) ->
 	if run.hp <= 0 and not over:
 		over = true
 		victory = false
+		_stop_resolving()
 		say("SEGFAULT : ton processus a été terminé.", "err")
 		changed.emit()
 		finished.emit(false)
@@ -491,6 +491,7 @@ func _check_victory() -> bool:
 	if alive_enemy_indices().is_empty():
 		over = true
 		victory = true
+		_stop_resolving()
 		say("tous les processus ennemis sont terminés.", "ok")
 		changed.emit()
 		finished.emit(true)
@@ -517,11 +518,19 @@ func _start_player_turn() -> void:
 
 
 ## La phrase du joueur est jouée : la résolution du tour commence.
+## Émet changed : l'interface voit resolving = vrai (ligne vide, échec, phrase jouée).
 func _end_player_turn() -> void:
 	if over:
 		return
 	resolving = true
 	_next_step = Step.END_OF_PLAYER_TURN
+	changed.emit()
+
+
+## Arrête la résolution (combat terminé ou nouveau tour).
+func _stop_resolving() -> void:
+	resolving = false
+	_next_step = Step.NONE
 
 
 ## Décrit la prochaine étape sans la jouer : { "step": Step, "index": int }.
@@ -538,25 +547,25 @@ func upcoming_step() -> Dictionary:
 
 
 ## Joue la prochaine étape de la résolution et la décrit : { "step": Step, "index": int }.
+## Émet changed une seule fois par étape jouée (aucune fois hors résolution) :
+## si le combat se termine, c'est _damage_player() ou _check_victory() qui l'émet.
 func next_step() -> Dictionary:
 	var info := upcoming_step()
 	match info["step"]:
 		Step.END_OF_PLAYER_TURN:
 			_resolve_end_of_player_turn()
+			if not over:
+				changed.emit()
 		Step.ENEMY:
 			_enemy_act(info["index"])
 			_enemy_cursor = info["index"] + 1
+			if not over:
+				changed.emit()
 		Step.NEW_TURN:
-			resolving = false
-			_next_step = Step.NONE
-			_start_player_turn()
+			_stop_resolving()
+			_start_player_turn()   # émet changed
 		_:
-			resolving = false
-			_next_step = Step.NONE
-	if over:
-		resolving = false
-		_next_step = Step.NONE
-	changed.emit()
+			_stop_resolving()
 	return info
 
 
