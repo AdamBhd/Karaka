@@ -1,2 +1,59 @@
+# --- Godot ---
+# Cache de l'éditeur (régénéré à l'ouverture du projet)
 .godot/
+# Les fichiers *.import, eux, DOIVENT être commités : ne pas les ignorer.
 *.tmp
+*.translation
+
+# --- Exports et builds ---
+export/
+export-web/
+build/
+builds/
+*.exe
+*.pck
+*.apk
+*.aab
+*.ipa
+*.dmg
+*.x86_64
+
+# --- Archives (transferts, sauvegardes) ---
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+
+# --- Secrets : ne jamais pousser ---
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.keystore
+*.jks
+*.mobileprovision
+credentials*.json
+export_credentials.cfg
+
+# --- Pipeline d'agents ---
+# Captures d'écran : lourdes et régénérables avec scripts/debug/capture.gd
+rapports/captures/
+# Réglages locaux de Claude Code (permissions, préférences de ce poste)
+.claude/settings.local.json
+CLAUDE.local.md
+# Brouillons de demandes qu'on ne veut pas partager
+demandes/brouillons/
+
+# --- Éditeurs ---
+.vscode/
+.idea/
+*.swp
+*~
+
+# --- Systèmes ---
+Thumbs.db
+desktop.ini
+.DS_Store
