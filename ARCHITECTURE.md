@@ -26,6 +26,8 @@ godot --headless --path . --script res://tests/run_tests.gd -- --runs=120 --simp
 
 Le script de tests doit finir sans échec avant tout commit. Il affiche aussi le taux de victoire du bot, le combat où il meurt, et des statistiques (longueur des phrases, catégories utilisées, TIMEOUT, OVERFLOW, plus gros coup).
 
+Le script quitte avec le code 1 si un test échoue, ou si une erreur d'exécution interrompt directement `_init()` (garde-fou `_process` : sans lui, Godot ne s'arrêterait pas). Ce garde-fou ne couvre pas une erreur d'exécution dans une fonction appelée par les tests : elle n'interrompt pas `_init()` et le code de sortie peut rester à 0. En local, il faut donc lire la sortie et chercher `SCRIPT ERROR`. L'intégration continue (`.github/workflows/tests.yml`) lance les mêmes tests avec `--runs=30` sur chaque push et chaque pull request, avec Godot 4.6.2 Linux (somme SHA-512 vérifiée) et un `--import` préalable ; elle échoue aussi si le journal contient `SCRIPT ERROR`, ce qui rattrape ces erreurs dans les fonctions appelées.
+
 Repères d'équilibrage actuels : le bot complet gagne environ 69 % des runs, le bot `--simple` 0 %, et le plus gros coup observé est de 220 dégâts.
 
 ## Arborescence

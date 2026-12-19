@@ -5,6 +5,9 @@ extends SceneTree
 
 var _passed := 0
 var _failed := 0
+## Passe à vrai quand _init arrive au bout. Une erreur d'exécution interrompt
+## _init avant quit() : sans ce garde-fou, Godot ne s'arrêterait jamais.
+var _termine := false
 
 
 func _init() -> void:
@@ -21,7 +24,17 @@ func _init() -> void:
 	if runs > 0:
 		Bot.simulate(runs, self)
 	print("\n==== %d réussis, %d échoués ====" % [_passed, _failed])
+	_termine = true
 	quit(1 if _failed > 0 else 0)
+
+
+## Première frame après _init : si _init a été interrompu, on quitte en échec.
+func _process(_delta: float) -> bool:
+	if not _termine:
+		printerr("==== tests interrompus par une erreur d'exécution ====")
+		quit(1)
+		return true
+	return false
 
 
 func check(cond: bool, label: String) -> void:
