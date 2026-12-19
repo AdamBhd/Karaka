@@ -18,7 +18,7 @@ Karaka est un roguelike deckbuilder au tour par tour, fait avec Godot 4.6.2 en G
 
 1. **Aucune musique, aucun son mélodique.** Uniquement des effets sonores faits de bruit (clics, souffle, statique). Ne jamais proposer ni ajouter de musique, de jingle ou de note tonale, même comme suggestion d'amélioration.
 2. **Direction artistique code / ordinateur.** Terminal, IDE, processus, mémoire. Pas de magie, de runes ni de fantasy.
-3. **Textes du jeu en français.** Identifiants et commentaires du code en français aussi.
+3. **Textes du jeu en français.** Identifiants du code en anglais ; commentaires en français.
 4. **`scripts/core/` ne dépend jamais de l'interface.**
 5. **Tout le contenu et l'équilibrage passent par `scripts/data/content.gd`.**
 6. **Pas de récursivité à gauche dans la grammaire.**
