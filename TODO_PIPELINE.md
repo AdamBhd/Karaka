@@ -49,6 +49,8 @@ Critères d'acceptation :
 
 ## Tâches
 
+Ordre de passage (décidé par Adam le 2026/12/19, `demandes/20261219-retours-playtest.md`), prioritaire sur la règle 1 tant qu'il est à jour : T-001 (en cours), T-003, T-015, T-016, T-017, T-011, T-018, T-020, T-002, puis le reste par priorité.
+
 ### T-001 · Intégration continue des tests
 
 - Statut : en cours
@@ -97,6 +99,7 @@ Critères d'acceptation :
 - Assignée à : -
 - Dépend de : -
 - Fichiers probables : `scripts/core/combat.gd`, `scripts/ui/main.gd`, `tests/run_tests.gd`
+- Demande : `demandes/20261219-retours-playtest.md` (point 1). Adam l'a mise en tête des priorités, à faire avec T-015 (dégâts trop rapides). Décision d'Adam : le bouclier du joueur se remet à 0 au début de son tour, comme maintenant.
 
 Contexte : le bouclier du joueur affiche toujours 0 dans l'en-tête. `Combat.execute()` enchaîne dans le même appel la phrase du joueur, la brûlure, le tour des ennemis et `_start_player_turn()`, qui remet le bouclier à 0. L'interface ne se rafraîchit qu'après. Le bouclier fonctionne (le journal affiche « bouclier absorbe X »), mais il est invisible. Plus largement, tout le tour ennemi arrive d'un seul coup et il faut lire le journal pour comprendre ce qui s'est passé.
 
@@ -291,6 +294,159 @@ Contexte : le workflow actuel vérifie seulement `SCRIPT ERROR` dans `tests.log`
 Critères d'acceptation :
 - [ ] Une exécution normale de la CI réussit sans faux positif sur `SYNTAX ERROR` ou `LINT ERROR`.
 - [ ] Un appel à `push_error()` pendant les tests fait échouer la CI et apparaît dans `$GITHUB_STEP_SUMMARY`.
+
+### T-015 · Dégâts et PV qui descendent lentement
+
+- Statut : à faire
+- Priorité : P1
+- Assignée à : -
+- Dépend de : T-003
+- Fichiers probables : `scripts/ui/main.gd`
+- Demande : `demandes/20261219-retours-playtest.md` (point 6)
+
+Contexte : quand le joueur inflige ou subit des dégâts, l'animation est trop rapide : on n'a pas le temps de voir les PV du joueur ou de l'ennemi descendre. Cette tâche touche l'affichage du tour, comme T-003 : elle se fait juste après, sur la même base.
+
+À faire :
+- Faire descendre les PV affichés (barre et nombre) progressivement jusqu'à la nouvelle valeur, au lieu de sauter directement. Viser une durée d'environ 0,4 à 0,6 s par coup ; la valeur exacte est un réglage regroupé en un seul endroit.
+- Laisser le nombre de dégâts flottant visible assez longtemps pour être lu.
+- Pendant la résolution du tour (T-003), attendre la fin de l'animation d'un coup avant de jouer le suivant.
+- Montrer aussi l'absorption par le bouclier (bouclier qui baisse avant les PV).
+- Aucun changement de logique : seul l'affichage est concerné.
+
+Critères d'acceptation :
+- [ ] Sur une capture vidéo ou une suite de captures, la barre de PV passe par des valeurs intermédiaires après un coup.
+- [ ] Les coups d'un même tour ne se chevauchent pas : chaque baisse de PV est visible séparément.
+- [ ] Avec la même graine, le bot obtient exactement les mêmes résultats qu'avant la tâche.
+- [ ] Les tests passent et le résumé est dans la PR.
+
+### T-016 · Ne jamais proposer de récompense inutilisable
+
+- Statut : à faire
+- Priorité : P1
+- Assignée à : -
+- Dépend de : -
+- Fichiers probables : `scripts/core/run_state.gd`, `scripts/core/game_state.gd` (ou l'endroit qui tire les récompenses), `scripts/data/content.gd`, `tests/run_tests.gd`
+- Demande : `demandes/20261219-retours-playtest.md` (point 2)
+
+Contexte : l'écran de récompense peut proposer un déblocage ou une relique dont le joueur ne peut pas se servir. Règle d'Adam : une récompense n'est jamais proposée si rien dans la run ne permet de s'en servir, et une carte n'est jamais ajoutée au deck si elle n'est pas jouable. Exemples connus :
+- le déblocage `vars` ajoute la carte condition `c_reg_a` (`A>0`), injouable sans règle qui accepte une `COND` ;
+- la relique `cache_l1` n'a aucun effet sans `vars` ;
+- la relique `pile_appels` n'a aucun effet sans `def`.
+
+Décision d'Adam (2026/12/19) pour `vars` : le déblocage « Variables » n'est proposé que si le joueur peut déjà jouer une condition, c'est-à-dire s'il a une règle qui accepte une `COND` (aujourd'hui : déblocage `cond`, reliques `boucle_while` ou `boucle_do_while`).
+
+À faire :
+- Passer en revue **toutes** les récompenses (déblocages de `Content.features()` et reliques de `Content.relics()`), pas seulement les exemples, et écrire dans la PR la liste de chacune avec sa condition de disponibilité (ou « toujours utile »).
+- Exprimer ces conditions comme des données dans `content.gd` (par exemple un champ `requires`), et filtrer le tirage avec. Pas de cas particuliers codés en dur ailleurs.
+- Une carte n'est jouable que si une règle active accepte sa catégorie. Le test doit le vérifier de façon générale, pas carte par carte.
+- S'il reste moins de récompenses utilisables que d'emplacements, en proposer moins plutôt qu'une récompense inutile.
+- Mesurer le taux de victoire du bot avant et après, et le mettre dans la PR.
+
+Critères d'acceptation :
+- [ ] `vars` n'est jamais proposé tant que le joueur n'a ni `cond`, ni `boucle_while`, ni `boucle_do_while`.
+- [ ] `cache_l1` n'est jamais proposée sans `vars`, et `pile_appels` jamais sans `def`.
+- [ ] Un test parcourt de nombreuses runs (par exemple les parties du bot) et vérifie à chaque écran de récompense que chaque choix proposé est utilisable, et qu'après chaque choix toutes les cartes du deck sont jouables.
+- [ ] La liste complète des récompenses et de leurs conditions est dans la PR.
+- [ ] Taux de victoire du bot avant et après dans la PR.
+- [ ] Les tests passent et le résumé est dans la PR.
+
+### T-017 · Plein écran en option
+
+- Statut : à faire
+- Priorité : P2
+- Assignée à : -
+- Dépend de : -
+- Fichiers probables : `scripts/ui/main.gd`, `project.godot`
+- Demande : `demandes/20261219-retours-playtest.md` (point 5)
+
+Contexte : Adam veut pouvoir jouer en plein écran. Décision d'Adam : c'est une option, le jeu démarre toujours en fenêtre.
+
+À faire :
+- Basculer entre fenêtre et plein écran avec `F11`, et avec un bouton visible dans le menu (le bouton sert aussi à la souris, et plus tard en tactile).
+- Le jeu démarre en fenêtre à chaque lancement : le choix n'est pas mémorisé entre deux sessions (si Adam veut le mémoriser plus tard, ce sera une autre tâche).
+- L'interface reste lisible et bien placée en plein écran, quelle que soit la résolution de l'écran (vérifier le mode d'étirement du projet).
+- Version web : le bouton doit fonctionner dans le navigateur (le passage en plein écran y demande un clic de l'utilisateur).
+
+Critères d'acceptation :
+- [ ] Le jeu démarre en fenêtre.
+- [ ] `F11` et le bouton du menu passent en plein écran et en reviennent.
+- [ ] Captures en fenêtre et en plein écran jointes à la PR (`capture.gd` complété si besoin), sans élément coupé ni déformé.
+- [ ] Les tests passent et le résumé est dans la PR.
+
+### T-018 · Options chiffrées pour un début plus accessible
+
+- Statut : à faire
+- Priorité : P2
+- Assignée à : orchestrateur (avec `equilibrage` et `joueur-noob`)
+- Dépend de : T-011
+- Fichiers probables : `rapports/` seulement
+- Demande : `demandes/20261219-retours-playtest.md` (point 3)
+
+Contexte : les premiers combats sont trop durs pour un joueur moyen. Objectif d'Adam : un joueur moyen passe les deux premiers combats sans jouer parfaitement, le jeu peut devenir plus exigeant ensuite, et la profondeur et les gros combos restent possibles. Adam autorise l'ajustement des chiffres, pas le changement de mécanique sans son accord. Il veut choisir entre 2 ou 3 options mesurées avant tout changement. Cette tâche prépare ces options ; elle ne change pas le jeu.
+
+À faire :
+- Mesurer l'état actuel : taux de passage du 1er et du 2e combat pour le bot complet et pour un jeu moins optimal (bot simplifié ou stratégie dégradée, décrite dans le rapport), plus quelques parties du joueur noob avec le harnais de T-011.
+- Préparer 2 ou 3 options qui ne changent que des chiffres de `content.gd` (par exemple : ennemis des deux premiers combats plus faibles, plus de PV au départ, un meilleur deck de départ, une récompense plus forte après le 1er combat). Les essais se font dans une copie temporaire ou une branche jetable, jamais sur `main` ni sur une branche de tâche.
+- Pour chaque option : taux de passage des combats 1 et 2 (bot complet et jeu moins optimal), taux de victoire global du bot complet, plus gros coup, et ressenti du joueur noob.
+- Écrire `rapports/<AAAAMMJJ>-T-018-equilibrage.md` (mesures) et `rapports/<AAAAMMJJ>-T-018-noob.md`, puis une synthèse de l'analyste avec les options pour Adam.
+
+Critères d'acceptation :
+- [ ] 2 ou 3 options, chacune décrite par les chiffres exacts à changer.
+- [ ] Pour chaque option et pour l'état actuel : les mesures listées ci-dessus.
+- [ ] Le jeu n'est pas modifié par cette tâche.
+- [ ] T-019 reçoit les options dans ses notes.
+
+### T-019 · Rendre le début plus accessible (option choisie)
+
+- Statut : décision requise
+- Priorité : P2
+- Assignée à : -
+- Dépend de : T-018
+- Fichiers probables : `scripts/data/content.gd`
+
+Contexte : application de l'option choisie par Adam parmi celles de T-018. Seuls des chiffres changent, sauf accord explicite d'Adam.
+
+Notes (options pour Adam) : à remplir par T-018.
+
+Critères d'acceptation (une fois l'option choisie) :
+- [ ] Les mesures du rapport T-018 pour l'option choisie sont retrouvées (à quelques points près).
+- [ ] Le bot complet garde un taux de victoire dans la fourchette fixée par Adam.
+- [ ] Les tests passent et le résumé est dans la PR.
+
+### T-020 · Maquettes d'une interface à onglets
+
+- Statut : à faire
+- Priorité : P3
+- Assignée à : orchestrateur (avec l'agent esthétique)
+- Dépend de : -
+- Fichiers probables : `rapports/` seulement (maquettes dans `rapports/maquettes/T-020/`)
+- Demande : `demandes/20261219-retours-playtest.md` (point 4)
+
+Contexte : l'écran de combat est surchargé. Adam veut explorer une organisation en onglets, comme les onglets de fichiers ou de classes d'un IDE (par exemple : combat, grammaire, deck, reliques), en s'inspirant des jeux du même genre. Pas de refonte avant qu'Adam ait vu et choisi une option. Cette tâche prépare les options ; elle ne change pas le jeu.
+
+À faire :
+- Captures de l'écran actuel (`capture.gd`, graine 42), et analyse par l'agent esthétique : qu'est-ce qui est affiché, qu'est-ce qui sert à chaque instant du tour, qu'est-ce qui pourrait être rangé.
+- Relever comment des jeux du même genre (deckbuilders, jeux de programmation) organisent leur écran : uniquement comme inspiration, sans reprendre d'élément identifiable.
+- Proposer 2 ou 3 maquettes (schémas annotés, en image), chacune avec : ce qui est toujours visible, ce qui va dans des onglets, comment on passe d'un onglet à l'autre, les jeux dont elle s'inspire, et sa version mobile (écran vertical, zones de 44 px minimum, voir T-006).
+- Synthèse de l'analyste pour Adam.
+
+Critères d'acceptation :
+- [ ] 2 ou 3 maquettes, chacune avec sa version mobile.
+- [ ] Chaque maquette dit ce qui reste visible en permanence pendant un combat.
+- [ ] Le jeu n'est pas modifié par cette tâche.
+- [ ] T-021 reçoit les options dans ses notes.
+
+### T-021 · Interface à onglets (maquette choisie)
+
+- Statut : décision requise
+- Priorité : P3
+- Assignée à : -
+- Dépend de : T-020, T-003, T-007
+- Fichiers probables : `scripts/ui/main.gd`, `scripts/debug/capture.gd`
+
+Contexte : mise en œuvre de la maquette choisie par Adam parmi celles de T-020. Probablement à découper en plusieurs tâches une fois la maquette choisie.
+
+Notes (options pour Adam) : à remplir par T-020.
 
 ## Terminé
 
