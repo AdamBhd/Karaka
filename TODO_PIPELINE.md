@@ -49,7 +49,7 @@ Critères d'acceptation :
 
 ## Tâches
 
-Ordre de passage (décidé par Adam le 2026/12/19, `demandes/20261219-retours-playtest.md`), prioritaire sur la règle 1 tant qu'il est à jour : T-001 (en revue), T-003, T-015, T-022, T-016, T-017, T-011, T-018, T-020, T-002, puis le reste par priorité.
+Ordre de passage (décidé par Adam le 2026/12/19, `demandes/20261219-retours-playtest.md`), prioritaire sur la règle 1 tant qu'il est à jour : T-001 (en revue), T-003 (en revue), T-015, T-022, T-016, T-017, T-011, T-018, T-020, T-002, puis le reste par priorité.
 
 ### T-001 · Intégration continue des tests
 
@@ -94,7 +94,7 @@ Critères d'acceptation :
 
 ### T-003 · Tour en deux phases visibles (bug du bouclier)
 
-- Statut : en cours
+- Statut : en revue (PR #3)
 - Priorité : P1
 - Assignée à : implementeur
 - Dépend de : -
@@ -318,6 +318,8 @@ Critères d'acceptation :
 - [ ] Les coups d'un même tour ne se chevauchent pas : chaque baisse de PV est visible séparément.
 - [ ] Avec la même graine, le bot obtient exactement les mêmes résultats qu'avant la tâche.
 - [ ] Les tests passent et le résumé est dans la PR.
+
+Notes (synthèse T-003) : `_refresh_enemies()` détruit et recrée les panneaux ennemis à chaque `changed`, ce qui coupe les tweens : à revoir pour animer. `_clear_overlay()` vide `fx_layer` à l'ouverture de tout écran superposé, y compris l'IDE en plein combat. Les étapes de résolution sont dans `Combat` (`play_line`, `next_step`, `finish_turn`) et la boucle d'affichage dans `main._on_execute()`.
 
 ### T-016 · Ne jamais proposer de récompense inutilisable
 
@@ -557,6 +559,8 @@ Contexte : `run_tests.gd` ne couvre que `scripts/core/` (headless sans scène). 
 
 À préciser avant de commencer : approche légère compatible CI headless (instanciation de `scenes/main.tscn` dans un script dédié ou vérification unitaire après extraction de la logique d'état de résolution).
 
+Notes (synthèse T-003) : reprendre le scénario du QA (tutoriel terminé par la brûlure, puis `_input_locked() == false` et boutons actifs au combat 1/5, y compris après une défaite suivie d'une nouvelle run), et ajouter une garde `is_inside_tree()` après les `await _pause()` de `_on_execute()`.
+
 ### T-028 · Identifiants de données en français (jetons, reliques, catégories)
 
 - Statut : décision requise
@@ -578,6 +582,48 @@ Notes (options pour Adam) :
 Critères d'acceptation (si B ou C) :
 - [ ] Avec la même graine, le bot obtient exactement les mêmes résultats qu'avant.
 - [ ] Les textes affichés au joueur ne changent pas.
+- [ ] Les tests passent et le résumé est dans la PR.
+
+### T-029 · Supprimer le `changed` en double en fin de `play_line()` et resserrer les tests
+
+- Statut : à faire
+- Priorité : P3
+- Assignée à : -
+- Dépend de : T-003
+- Fichiers probables : `scripts/core/combat.gd`, `tests/run_tests.gd`
+- Demande : relecture T-003 (2e passage), `rapports/20261219-T-003-relecture-2.md`
+
+Contexte : quand le combat se termine pendant `play_line()` (victoire directe, ou mort par `@surcharge`, `TIMEOUT`, `frapper moi`), `_check_victory()` et `_damage_player()` émettent déjà `changed` avant `finished`. `play_line()` l'émet une seconde fois (`combat.gd:264-266`), ce qui reconstruit l'interface pour rien. Sans effet sur le résultat du jeu.
+
+À faire :
+- Supprimer le `changed.emit()` redondant dans la branche `if over or _check_victory():` de `play_line()`.
+- Resserrer les assertions de `tests/run_tests.gd` : `seen == [true]` sur échec sans `try_catch`, `seen == [false]` sur victoire par brûlure (`END_OF_PLAYER_TURN`) et sur victoire directe pendant `play_line()`.
+
+Critères d'acceptation :
+- [ ] Un test vérifie qu'un seul `changed` est émis quand le combat se termine pendant `play_line()`, et il échoue si on remet le doublon.
+- [ ] Avec la même graine, le bot obtient exactement les mêmes résultats qu'avant la tâche.
+- [ ] Les tests passent et le résumé est dans la PR.
+
+### T-030 · Rendre lisibles la main et les mots-clés pendant le tour ennemi
+
+- Statut : à faire
+- Priorité : P3
+- Assignée à : -
+- Dépend de : T-003
+- Fichiers probables : `scripts/ui/main.gd`
+- Demande : esthétique T-003 (2e passage), `rapports/20261219-T-003-esthetique-2.md`
+
+Contexte : pendant la résolution du tour, la main et les mots-clés cumulent deux assombrissements (`darkened(0.55)` du style désactivé de `_token_button()` et `LOCKED_ALPHA = 0.35`). Contraste effectif mesuré : 1,37:1 (`ACTION`) et 1,29:1 (`CIBLE`), plus bas que les boutons `effacer` et `EXÉCUTER` (3,55:1). Le joueur voit que la main est verrouillée mais ne peut pas lire ses cartes pour préparer son prochain coup. Par ailleurs le titre `// MOTS-CLÉS  (toujours disponibles)` reste affiché alors que les mots-clés sont verrouillés.
+
+À faire :
+- Ne plus cumuler les deux assombrissements : relever `LOCKED_ALPHA` (0,70 à 0,75) ou ne pas assombrir le texte quand l'opacité est déjà réduite. Viser un contraste d'environ 3,0 à 3,5:1 pendant le verrouillage, tout en gardant la main nettement « éteinte ».
+- Garder une référence au titre des mots-clés et le faire basculer en `// MOTS-CLÉS  [verrouillé]` pendant `_input_locked()`.
+- Vérifier avec des ennemis brûlés que `EXEC_COL` (`#ffe066`) ne se confond pas avec `FUNC` (`#ffd75e`) et `SEP` (`#f2f26b`) ; sinon éclaircir `EXEC_COL` (par exemple `#fff0a8`).
+
+Critères d'acceptation :
+- [ ] Sur les captures `04a` à `04c`, les cartes et mots-clés verrouillés atteignent au moins 3:1 de contraste (mesure jointe à la PR) et restent visiblement inactifs.
+- [ ] Le titre des mots-clés n'affiche plus « toujours disponibles » pendant le verrouillage, et revient à la normale au tour du joueur (`04d`).
+- [ ] Captures avant et après jointes à la PR.
 - [ ] Les tests passent et le résumé est dans la PR.
 
 ## Terminé
