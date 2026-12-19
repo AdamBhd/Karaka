@@ -49,11 +49,11 @@ Critères d'acceptation :
 
 ## Tâches
 
-Ordre de passage (décidé par Adam le 2026/12/19, `demandes/20261219-retours-playtest.md`), prioritaire sur la règle 1 tant qu'il est à jour : T-001 (en cours), T-003, T-015, T-016, T-017, T-011, T-018, T-020, T-002, puis le reste par priorité.
+Ordre de passage (décidé par Adam le 2026/12/19, `demandes/20261219-retours-playtest.md`), prioritaire sur la règle 1 tant qu'il est à jour : T-001 (en revue), T-003, T-015, T-016, T-017, T-011, T-018, T-020, T-002, puis le reste par priorité.
 
 ### T-001 · Intégration continue des tests
 
-- Statut : en cours
+- Statut : en revue (PR #2)
 - Priorité : P1
 - Assignée à : implementeur
 - Dépend de : -
