@@ -33,6 +33,7 @@ func _process(_delta: float) -> bool:
 	if not _termine:
 		printerr("==== tests interrompus par une erreur d'exécution ====")
 		quit(1)
+		return true
 	return false
 
 
