@@ -49,7 +49,7 @@ Critères d'acceptation :
 
 ## Tâches
 
-Ordre de passage (décidé par Adam le 2026/12/19, `demandes/20261219-retours-playtest.md`), prioritaire sur la règle 1 tant qu'il est à jour : T-001 (en revue), T-003, T-015, T-016, T-017, T-011, T-018, T-020, T-002, puis le reste par priorité.
+Ordre de passage (décidé par Adam le 2026/12/19, `demandes/20261219-retours-playtest.md`), prioritaire sur la règle 1 tant qu'il est à jour : T-001 (en revue), T-003, T-015, T-022, T-016, T-017, T-011, T-018, T-020, T-002, puis le reste par priorité.
 
 ### T-001 · Intégration continue des tests
 
@@ -447,6 +447,133 @@ Critères d'acceptation :
 Contexte : mise en œuvre de la maquette choisie par Adam parmi celles de T-020. Probablement à découper en plusieurs tâches une fois la maquette choisie.
 
 Notes (options pour Adam) : à remplir par T-020.
+
+### T-022 · Identifier les ennemis homonymes (PID / indice)
+
+- Statut : à faire
+- Priorité : P2
+- Décision d'Adam (2026/12/19) : tâche séparée, à faire juste après T-015.
+- Assignée à : -
+- Dépend de : T-003
+- Fichiers probables : `scripts/core/enemy.gd`, `scripts/core/combat.gd`, `scripts/ui/main.gd`
+
+Contexte : quand deux ennemis du même type sont présents (ex. deux `process_zombie.exe` dès le combat 1/5), les cadres, la ligne d'état et le journal affichent exactement le même nom. Sans repère textuel, on ne peut pas savoir quel processus agit ni lequel a frappé sans suivre la bordure à l'écran (problème soulevé par esthétique et noob sur T-003).
+
+À faire :
+- Attribuer un libellé court unique par ennemi dans un combat lorsqu'il y a plusieurs exemplaires (ou systématiquement), ex. `process_zombie.exe [1]` / `process_zombie.exe [2]` (ou `#01` / `#02`).
+- Utiliser exactement ce même libellé dans les panneaux ennemis, la ligne d'état du tour ennemi et le journal (attaques, brûlure, fin de processus).
+- Vérifier qu'aucune logique de ciblage ou de RNG ne change.
+
+Critères d'acceptation :
+- [ ] Deux ennemis du même type ont des noms distincts dans les cadres, la ligne d'état et le journal.
+- [ ] L'accessibilité hors couleur est respectée : on identifie le processus actif par le texte seul.
+- [ ] Les tests passent et le résumé est dans la PR (statistiques du bot inchangées).
+
+### T-023 · Expliquer le vocabulaire technique et les abréviations de l'interface
+
+- Statut : à faire
+- Priorité : P2
+- Assignée à : -
+- Dépend de : -
+- Fichiers probables : `scripts/ui/main.gd`, `scripts/data/content.gd`, `scripts/core/enemy.gd`
+
+Contexte : sur les captures de T-003, le joueur noob ne comprend pas plusieurs abréviations et libellés techniques : `gc 3`, `A=0 B=0`, `try_catch` (sans rappel de son effet), `->A`, `$A $B`, `position 1` dans l'erreur syntaxique, et l'intention `attaque 4 +` de `firewall.exe` qui se termine par un `+` sans préciser le bouclier.
+
+À faire :
+- Clarifier ou accompagner d'une courte aide/infobulle (compatible tactile, sans survol obligatoire — règle 9) les compteurs et abréviations (`gc`, `A=0 B=0`, `try_catch`, `->A`, `$A`, `$B`, `complexité`).
+- Compléter le texte d'intention `attack_defend` pour ne plus afficher un `+` coupé (`attaque 4 +`).
+- Rendre le message d'erreur `position N` plus parlant pour un débutant (en restant dans la direction artistique terminal/code).
+
+Critères d'acceptation :
+- [ ] Aucune abréviation de l'en-tête (`gc`, `A=0 B=0`, `try_catch`) n'est laissée sans explication accessible au clic/tactile (ou libellé plus clair).
+- [ ] L'intention `attack_defend` affiche l'action complète (attaque et bouclier).
+- [ ] Les textes restent en français et dans le thème terminal/code.
+- [ ] Les tests passent et le résumé est dans la PR.
+
+### T-024 · Clarifier les écrans de récompense et l'IDE (`def f1()`)
+
+- Statut : à faire
+- Priorité : P2
+- Assignée à : -
+- Dépend de : -
+- Fichiers probables : `scripts/ui/main.gd`, `scripts/data/content.gd`
+
+Contexte : selon les captures T-003 analysées par le joueur noob, la modale `MISE À JOUR DU LANGAGE` présente des règles brutes (`prog := stmt ; prog`, `instr := si COND instr`) sans exemple concret de phrase jouable, la relique `dangling_pointer` ne précise pas clairement le risque, et la modale `IDE : def f1()` est très dense (`jetons`, `s'épuise`, `complexité de l'appel`, `@puissant x0`, `passer` peu expliqués).
+
+À faire :
+- Ajouter un exemple court de phrase jouable pour chaque déblocage dans `content.gd` et l'afficher dans `MISE À JOUR DU LANGAGE`.
+- Expliciter le risque/compromis des reliques comme `dangling_pointer` dans leur description.
+- Alléger et clarifier les libellés de l'écran `IDE : def f1()` (rôle du bouton `passer`, ce que signifie `x0`, ce que veut dire « s'épuise jusqu'au combat suivant », définition rapide de « jeton »).
+
+Critères d'acceptation :
+- [ ] Chaque déblocage dans l'écran de récompense montre au moins un exemple concret de phrase.
+- [ ] L'écran `IDE : def f1()` explique clairement les cartes à `x0`, l'épuisement et le bouton `passer`.
+- [ ] Les tests passent et le résumé est dans la PR.
+
+### T-025 · Relever le contraste de la couleur `DIM`
+
+- Statut : à faire
+- Priorité : P3
+- Assignée à : -
+- Dépend de : T-007
+- Fichiers probables : `scripts/ui/skin.gd` (ou `scripts/ui/main.gd` si faite avant T-007)
+
+Contexte : l'agent esthétique (T-003) a mesuré que `DIM` (`#4f7a5e`) tombe sous le seuil WCAG AA (4,5:1) sur plusieurs fonds : 3,54:1 sur l'ennemi actif (`#241808`), 3,87:1 sur `PANEL` (`#0a120d`) et 4,05:1 sur `BG` (`#070a08`).
+
+À faire :
+- Éclaircir `DIM` (proposition : `#689677`, qui donne 5,14:1 à 5,89:1) en vérifiant qu'elle reste nettement distincte de `FG` (`#b8ffcb`).
+- Vérifier les captures avant/après.
+
+Critères d'acceptation :
+- [ ] Le contraste de `DIM` atteint au moins 4,5:1 sur `BG`, `PANEL` et le fond d'ennemi actif.
+- [ ] Captures avant/après jointes à la PR.
+
+### T-026 · Séparer ou vider le journal au changement de combat
+
+- Statut : à faire
+- Priorité : P3
+- Assignée à : -
+- Dépend de : -
+- Fichiers probables : `scripts/ui/main.gd`
+
+Contexte : visible sur les captures `04a`–`04d` et `06_phrase_complexe.png`, le journal conserve l'historique du tutoriel et des combats précédents sous `=== combat 1/5 ===`, ce qui alourdit la lecture lors d'un nouveau combat.
+
+À faire :
+- Vider le journal à chaque nouveau combat (ou séparer visuellement / conserver un historique repliable, en accord avec T-020 si la maquette change la place du journal).
+
+Critères d'acceptation :
+- [ ] Au démarrage d'un nouveau combat, les messages du combat précédent ne polluent plus la vue par défaut.
+- [ ] Les tests passent et le résumé est dans la PR.
+
+### T-027 · Tests automatisés de l'interface (verrouillage et transitions de combat)
+
+- Statut : idée
+- Priorité : P3
+- Assignée à : -
+- Dépend de : T-003
+- Fichiers probables : `tests/`
+
+Contexte : `run_tests.gd` ne couvre que `scripts/core/` (headless sans scène). Comme l'a montré le bug bloquant de `_resolving_ui` trouvé par relecture sur T-003, aucune vérification automatique ne couvre `_input_locked()`, le double appui sur `EXÉCUTER`, ni les transitions de combat pendant un `await` dans `main.gd`.
+
+À préciser avant de commencer : approche légère compatible CI headless (instanciation de `scenes/main.tscn` dans un script dédié ou vérification unitaire après extraction de la logique d'état de résolution).
+
+### T-028 · Renommer en anglais les identifiants encore en français
+
+- Statut : à faire
+- Priorité : P3
+- Assignée à : -
+- Dépend de : T-003
+- Fichiers probables : `tests/run_tests.gd`, et les fichiers que liste le compte rendu de T-003
+
+Contexte : décision d'Adam du 2026/12/19 (synthèse T-003) : les identifiants du code sont en anglais partout ; les commentaires et les textes du jeu restent en français. La règle de `AGENTS.md` et d'`ARCHITECTURE.md` est mise à jour dans T-003, mais quelques identifiants en français existaient déjà avant.
+
+À faire :
+- Renommer en anglais les identifiants en français existants (liste dans le compte rendu de T-003 et dans la PR de T-003), sans changer aucune logique.
+
+Critères d'acceptation :
+- [ ] Plus aucun identifiant en français dans `scripts/` et `tests/` (les textes affichés et les commentaires restent en français).
+- [ ] Avec la même graine, le bot obtient exactement les mêmes résultats qu'avant.
+- [ ] Les tests passent et le résumé est dans la PR.
 
 ## Terminé
 
