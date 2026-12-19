@@ -40,6 +40,12 @@ const DISCARDS_PER_COMBAT := 3
 const MAX_FUNCTIONS := 2
 const MAX_FUNCTION_LENGTH := 5
 
+## Rythme de la résolution d'un tour dans l'interface (secondes). Aucun effet sur la logique.
+const TURN_PAUSE_AFTER_LINE := 0.8       # après la phrase du joueur, avant la suite du tour
+const TURN_PAUSE_AFTER_BURN := 0.5       # après la brûlure des ennemis (si elle a eu lieu)
+const TURN_PAUSE_BEFORE_ENEMY := 0.3     # l'ennemi est mis en évidence, puis il agit
+const TURN_PAUSE_AFTER_ENEMY := 0.45     # entre deux ennemis
+
 static var _tokens: Dictionary = {}
 static var _rules: Dictionary = {}
 

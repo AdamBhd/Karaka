@@ -60,7 +60,7 @@ shaders/crt.gdshader       Effet écran cathodique (lignes de balayage, vignette
 sfx/*.wav                  Effets sonores faits uniquement de bruit
 fonts/DejaVuSansMono.ttf   Police intégrée (licence libre, voir LICENSE-DejaVu.txt)
 tests/
-  run_tests.gd             55 tests + lancement du bot
+  run_tests.gd             89 tests + lancement du bot
   bot.gd                   Bot guidé par la grammaire, pour l'équilibrage
 ```
 
@@ -82,12 +82,18 @@ main.gd écoute                    ▼                                          
 1. `GameState.new_run()` crée un `RunState` (PV 50, deck de départ, aucun déblocage).
 2. `GameState` crée un `Combat` pour chaque rencontre de `Content.ENCOUNTERS` et l'annonce par `EventBus.combat_started`.
 3. Le joueur place des jetons sur la ligne. `main.gd` appelle `Combat.place_from_hand`, `place_keyword`, `unplace`, etc.
-4. Sur Entrée, `Combat.execute()` :
+4. Sur Entrée, `Combat.play_line()` joue la phrase seule :
    - valide la ligne avec `SyntaxParser` (grammaire courante de la run);
    - si invalide : la ligne est défaussée et le tour est perdu (sauf relique `try_catch`);
    - sinon : calcule la complexité, consomme les cartes, lance `Interpreter.run(ast, multiplicateur)`;
-   - puis `_end_player_turn()` : relique `garbage_collector`, brûlure des ennemis, tour des ennemis, puis `_start_player_turn()` (bouclier du joueur remis à 0, main complétée).
-5. À la fin du combat, `GameState` propose un déblocage de langage et une relique, soigne de 10 PV, puis ouvre l'écran IDE si `def` est débloqué.
+   - si le tour se termine, `resolving` passe à vrai : la résolution du tour commence.
+5. La résolution est une suite d'étapes (`Combat.Step`), jouées une à une par `next_step()` :
+   - `END_OF_PLAYER_TURN` : relique `garbage_collector`, puis brûlure des ennemis;
+   - `ENEMY` (une étape par ennemi vivant, clé `index`) : l'ennemi remet son bouclier à 0 et joue son intention. Les ennemis créés pendant ce tour (fork) n'agissent qu'au tour suivant;
+   - `NEW_TURN` : `_start_player_turn()` (bouclier du joueur remis à 0, main complétée), `resolving` repasse à faux.
+
+   `upcoming_step()` annonce l'étape suivante sans la jouer (pour mettre l'ennemi en évidence avant qu'il agisse). `finish_turn()` joue toutes les étapes restantes sans attendre, et `execute()` = `play_line()` + `finish_turn()` : c'est le chemin synchrone des tests, du bot et de l'aperçu. Pendant la résolution, toutes les actions du joueur (`place_from_hand`, `place_keyword`, `unplace`, `clear_line`, `discard_from_hand`, `select_target`, `execute`) sont refusées. `changed` est émis quand la résolution commence (phrase jouée, ligne vide ou échec), puis une seule fois par étape jouée (jamais hors résolution); si le combat se termine, `resolving` est déjà faux au moment de cette émission.
+6. À la fin du combat, `GameState` propose un déblocage de langage et une relique, soigne de 10 PV, puis ouvre l'écran IDE si `def` est débloqué.
 
 Règle importante : `scripts/core/` ne doit jamais référencer de nœud d'interface. L'interface lit l'état et écoute les signaux. C'est ce qui permet au bot et aux tests de jouer des combats entiers en headless, et ce qui rendra possible une interface mobile différente.
 
@@ -151,7 +157,7 @@ Tout le contenu passe par des fonctions utilitaires :
 - `_rule(id, lhs, rhs, sémantique, description)` : une règle;
 - dictionnaires pour les déblocages (`modif`, `cond`, `seq`, `vars`, `def`), les 11 reliques et les ennemis.
 
-Constantes d'équilibrage : `REGISTER_MAX = 255`, `LOOP_MAX_ITERATIONS = 5`, `TIMEOUT_DAMAGE = 6`, `COMPLEXITY_STEP = 0.25`, `DISCARDS_PER_COMBAT = 3`, `MAX_FUNCTIONS = 2`, `MAX_FUNCTION_LENGTH = 5`.
+Constantes d'équilibrage : `REGISTER_MAX = 255`, `LOOP_MAX_ITERATIONS = 5`, `TIMEOUT_DAMAGE = 6`, `COMPLEXITY_STEP = 0.25`, `DISCARDS_PER_COMBAT = 3`, `MAX_FUNCTIONS = 2`, `MAX_FUNCTION_LENGTH = 5`. Rythme de l'affichage du tour (sans effet sur la logique) : `TURN_PAUSE_AFTER_LINE = 0.8`, `TURN_PAUSE_AFTER_BURN = 0.5`, `TURN_PAUSE_BEFORE_ENEMY = 0.3`, `TURN_PAUSE_AFTER_ENEMY = 0.45` (secondes).
 
 Pour ajouter une mécanique de langage :
 1. le ou les jetons dans `content.gd`;
@@ -170,12 +176,14 @@ Le bot (`tests/bot.gd`) génère ses phrases à partir des règles de la run. Un
 - Centre : ennemis cliquables (intention et cible sélectionnée), journal, ligne de commande, mots-clés, main.
 - Contrôles clavier : `1` à `9` (main), `Maj` + chiffre (défausser), `Q` à `P` (mots-clés), `Tab` (cible), `Retour arrière`, `Échap`, `Entrée`.
 - Effets : tremblement, flash, glitch, textes flottants, shader CRT.
+- Résolution du tour (`_on_execute`, qu'on peut attendre avec `await`) : `play_line()`, rafraîchissement de l'en-tête (le bouclier gagné est visible), pause, puis chaque étape avec `next_step()` et un `await` par étape. L'ennemi qui agit est encadré dans la couleur réservée `EXEC_COL`, son intention est précédée du badge inversé `>> exécute` (le repère `< cible` reste affiché), et il est nommé dans la ligne d'état (`fin du tour joueur...` puis `tour ennemi : X.exe s'exécute...`). L'en-tête porte un badge de phase (`[TOUR JOUEUR]`, `FIN DU TOUR`, `TOUR ENNEMI`). Les entrées sont ignorées tant que `_input_locked()` est vrai : boutons désactivés (style `disabled` lisible), main et mots-clés atténués, titre de la main marqué « verrouillé ». Les durées sont les constantes `TURN_PAUSE_*` de `content.gd`.
+- Changement de combat : `_on_combat_started()` remet `_resolving_ui` et `_acting_enemy` à zéro et vide `fx_layer` (`_clear_fx()`, appelé aussi à chaque écran superposé). Après chaque `await`, `_on_execute()` s'arrête sans toucher à l'état de l'interface si `combat` a changé.
 
 ## Règles du projet (à respecter par tous les agents)
 
 1. **Aucune musique, aucun son mélodique.** Uniquement des effets sonores faits de bruit (clics, souffle, statique). Ne jamais ajouter de piste musicale, de jingle ni de note tonale.
 2. **Direction artistique code / ordinateur.** Terminal, IDE, processus, mémoire. Pas de magie, de runes ni de fantasy.
-3. **Textes du jeu en français** (l'anglais viendra par une localisation, plus tard). Identifiants et commentaires du code en français aussi, comme dans le code existant.
+3. **Textes du jeu en français** (l'anglais viendra par une localisation, plus tard). Identifiants du code en anglais ; commentaires en français.
 4. **`scripts/core/` reste indépendant de l'interface.**
 5. **Tout le contenu et l'équilibrage passent par `content.gd`.** Pas de nombres magiques ailleurs.
 6. **Pas de récursivité à gauche dans la grammaire.**
@@ -187,7 +195,6 @@ Le bot (`tests/bot.gd`) génère ses phrases à partir des règles de la run. Un
 
 Voir `TODO_PIPELINE.md` pour le détail et l'état de chaque tâche. En résumé :
 
-- Le bouclier du joueur affiche toujours 0 dans l'en-tête, parce que tout le tour (joueur puis ennemis) se joue en un seul appel synchrone.
 - `->A` et `;` augmentent la complexité sans coûter de carte.
 - Les fonctions combinées aux boucles produisent des coups démesurés.
 - Le projet s'appelle encore « Syntax POC ».

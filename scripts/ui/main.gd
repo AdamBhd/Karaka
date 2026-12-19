@@ -16,6 +16,14 @@ const ERR := Color("#ff4d4d")
 const WARN := Color("#ffb347")
 const OK_COL := Color("#4cff7a")
 const ENEMY_COL := Color("#ff9e5e")
+## Réservée à la résolution du tour : ennemi qui s'exécute, badge de phase. Ne pas réutiliser ailleurs.
+const EXEC_COL := Color("#ffe066")
+## Boutons désactivés : lisibles, mais clairement éteints.
+const DISABLED_FG := Color("#5c6f63")
+const DISABLED_BG := Color("#0c110e")
+const DISABLED_BORDER := Color("#2a3a30")
+## Opacité de la main et des mots-clés pendant la résolution du tour.
+const LOCKED_ALPHA := 0.35
 const CAT_COLORS := {
 	"ACTION": Color("#4cff7a"),
 	"CIBLE": Color("#4cd6ff"),
@@ -70,6 +78,9 @@ var _pending_feature: StringName = &""
 var _relic_choices: Array = []
 var _ide_body: Array[StringName] = []
 var _keywords: Array[TokenDef] = []
+## Résolution du tour en cours d'affichage (entrées bloquées), et ennemi qui agit (-1 sinon).
+var _resolving_ui: bool = false
+var _acting_enemy: int = -1
 
 
 func _ready() -> void:
@@ -129,11 +140,11 @@ func _build_theme() -> void:
 	th.set_color("font_color", "Button", FG)
 	th.set_color("font_hover_color", "Button", Color.WHITE)
 	th.set_color("font_pressed_color", "Button", Color.WHITE)
-	th.set_color("font_disabled_color", "Button", FAINT)
+	th.set_color("font_disabled_color", "Button", DISABLED_FG)
 	th.set_stylebox("normal", "Button", _box(PANEL, DIM))
 	th.set_stylebox("hover", "Button", _box(Color("#13261a"), FG))
 	th.set_stylebox("pressed", "Button", _box(Color("#1c3a26"), FG))
-	th.set_stylebox("disabled", "Button", _box(Color("#080d0a"), FAINT))
+	th.set_stylebox("disabled", "Button", _box(DISABLED_BG, DISABLED_BORDER))
 	th.set_stylebox("focus", "Button", StyleBoxEmpty.new())
 	th.set_stylebox("panel", "PanelContainer", _box(PANEL, FAINT))
 	th.set_stylebox("normal", "RichTextLabel", StyleBoxEmpty.new())
@@ -364,6 +375,11 @@ func _colored(t: TokenDef) -> String:
 
 func _on_combat_started(c: Combat) -> void:
 	combat = c
+	# une résolution du combat précédent a pu être interrompue pendant une pause :
+	# le nouveau combat commence toujours avec les entrées libres et sans effets résiduels
+	_resolving_ui = false
+	_acting_enemy = -1
+	_clear_fx()
 	combat.log_line.connect(_append)
 	combat.changed.connect(_refresh)
 	combat.command_failed.connect(_on_command_failed)
@@ -385,14 +401,16 @@ func _refresh() -> void:
 	var run := GameState.run
 	var hp_col: Color = ERR if run.hp * 2 < run.max_hp else FG
 	var stage := "tutoriel" if combat.mode == Combat.Mode.TUTORIAL else "combat %d/%d" % [run.encounter_index + 1, Content.encounter_count()]
+	var shield_col: Color = CAT_COLORS["CIBLE"] if combat.player_shield > 0 else DIM
 	var t := "[color=#%s]%s[/color]  PV [color=#%s]%s %d/%d[/color]  bouclier [color=#%s]%d[/color]  tour %d  gc %d" % [
 		_hex(DIM), stage, _hex(hp_col), _bar(run.hp, run.max_hp, 12), run.hp, run.max_hp,
-		_hex(CAT_COLORS["CIBLE"]), combat.player_shield, combat.turn, combat.discards_left,
+		_hex(shield_col), combat.player_shield, combat.turn, combat.discards_left,
 	]
 	if run.has_feature(&"vars"):
 		t += "  [color=#%s]A=%d B=%d[/color]" % [_hex(CAT_COLORS["STORE"]), run.registers["A"], run.registers["B"]]
 	if combat.catch_available:
 		t += "  [color=#%s]try_catch[/color]" % _hex(OK_COL)
+	t += "  " + _phase_badge()
 	header.text = t
 	_refresh_grammar()
 	_refresh_relics()
@@ -402,6 +420,22 @@ func _refresh() -> void:
 	_refresh_hand()
 	_refresh_status()
 	deck_label.text = "pioche %d · défausse %d · épuisées %d · deck %d" % [combat.draw_pile.size(), combat.discard_pile.size(), combat.exhausted.size(), run.deck.size()]
+
+
+## Badge de phase à droite de l'en-tête : sobre pendant le tour du joueur, inversé pendant la résolution.
+func _phase_badge() -> String:
+	if combat.over:
+		return ""
+	if not _input_locked():
+		return "[color=#%s][lb]TOUR JOUEUR][/color]" % _hex(DIM)
+	if _acting_enemy >= 0:
+		return _inverted(" TOUR ENNEMI ", EXEC_COL)
+	return _inverted(" FIN DU TOUR ", WARN)
+
+
+## Texte sombre sur fond coloré (repère qui ne dépend pas seulement de la teinte).
+func _inverted(text: String, bg: Color) -> String:
+	return "[bgcolor=#%s][color=#%s]%s[/color][/bgcolor]" % [_hex(bg), _hex(BG), _escape(text)]
 
 
 func _refresh_grammar() -> void:
@@ -462,8 +496,15 @@ func _refresh_enemies() -> void:
 		var p := PanelContainer.new()
 		p.custom_minimum_size = Vector2(196 if combat.enemies.size() > 3 else 260, 0)
 		var selected := i == target and e.alive()
+		var acting := i == _acting_enemy and e.alive()
 		var border: Color = FAINT if not e.alive() else (Color.WHITE if selected else (ERR if e.kind == "boss" else ENEMY_COL))
-		p.add_theme_stylebox_override("panel", _box(Color("#101a12") if selected else PANEL, border, 2 if selected else 1))
+		var bg: Color = Color("#101a12") if selected else PANEL
+		var width := 2 if selected else 1
+		if acting:
+			border = EXEC_COL
+			bg = Color("#1c1a08")
+			width = 3
+		p.add_theme_stylebox_override("panel", _box(bg, border, width))
 		p.mouse_filter = MOUSE_FILTER_STOP
 		p.gui_input.connect(_on_enemy_input.bind(i))
 		p.mouse_default_cursor_shape = CURSOR_POINTING_HAND
@@ -474,7 +515,8 @@ func _refresh_enemies() -> void:
 		r.add_theme_font_size_override("normal_font_size", 13)
 		var t: String
 		if e.alive():
-			t = "[color=#%s]> %s.exe[/color]%s\nPV %s %d/%d" % [_hex(ENEMY_COL), e.name, "  [color=#ffffff]< cible[/color]" if selected else "", _bar(e.hp, e.max_hp, 10), e.hp, e.max_hp]
+			var tag := "  [color=#%s]< cible[/color]" % _hex(Color.WHITE) if selected else ""
+			t = "[color=#%s]> %s.exe[/color]%s\nPV %s %d/%d" % [_hex(ENEMY_COL), e.name, tag, _bar(e.hp, e.max_hp, 10), e.hp, e.max_hp]
 			var status: PackedStringArray = []
 			if e.shield > 0:
 				status.append("[color=#%s]bouclier %d[/color]" % [_hex(CAT_COLORS["CIBLE"]), e.shield])
@@ -482,7 +524,11 @@ func _refresh_enemies() -> void:
 				status.append("[color=#%s]brûlure %d[/color]" % [_hex(CAT_COLORS["SEP"]), e.burn])
 			if not status.is_empty():
 				t += "\n" + "  ".join(status)
-			t += "\n[color=#%s]intention :[/color] %s" % [_hex(DIM), e.intent_text()]
+			if acting:
+				# l'intention en cours d'exécution, en badge inversé (lisible sans la couleur)
+				t += "\n%s %s" % [_inverted(">> exécute", EXEC_COL), e.intent_text()]
+			else:
+				t += "\n[color=#%s]intention :[/color] %s" % [_hex(DIM), e.intent_text()]
 			if not e.constraint.is_empty():
 				t += "\n[color=#%s]LINT : %s[/color]" % [_hex(CAT_COLORS["COND"]), e.constraint["text"]]
 		else:
@@ -500,6 +546,7 @@ func _refresh_line() -> void:
 		if i < combat.line.size():
 			var b := _token_button(combat.line[i], "")
 			b.tooltip_text += "\n(clic pour retirer)"
+			b.disabled = _input_locked()
 			b.pressed.connect(_on_unplace.bind(i))
 			line_row.add_child(b)
 		else:
@@ -507,19 +554,20 @@ func _refresh_line() -> void:
 			l.text = "[ __ ]"
 			l.add_theme_color_override("font_color", FAINT)
 			line_row.add_child(l)
-	exec_button.disabled = combat.over
-	clear_button.disabled = combat.over or combat.line.is_empty()
+	exec_button.disabled = combat.over or _input_locked()
+	clear_button.disabled = combat.over or _input_locked() or combat.line.is_empty()
 
 
 func _refresh_keywords() -> void:
 	for child in keyword_row.get_children():
 		child.queue_free()
 	_keywords = GameState.run.keywords()
+	keyword_row.modulate.a = LOCKED_ALPHA if _input_locked() else 1.0
 	var full := combat.line.size() >= combat.max_slots()
 	for i in _keywords.size():
 		var key := Content.KEYWORD_KEYS[i] if i < Content.KEYWORD_KEYS.length() else ""
 		var b := _token_button(_keywords[i], key)
-		b.disabled = full or combat.over
+		b.disabled = full or combat.over or _input_locked()
 		b.pressed.connect(_on_keyword.bind(i))
 		keyword_row.add_child(b)
 
@@ -527,7 +575,11 @@ func _refresh_keywords() -> void:
 func _refresh_hand() -> void:
 	for child in hand_row.get_children():
 		child.queue_free()
-	hand_title.text = "// MAIN  (clic droit ou Maj+chiffre : défausser · %d restante(s))" % combat.discards_left
+	if _input_locked():
+		hand_title.text = "// MAIN  [verrouillé jusqu'à ton prochain tour]"
+	else:
+		hand_title.text = "// MAIN  (clic droit ou Maj+chiffre : défausser · %d restante(s))" % combat.discards_left
+	hand_row.modulate.a = LOCKED_ALPHA if _input_locked() else 1.0
 	var full := combat.line.size() >= combat.max_slots()
 	for i in combat.hand.size():
 		var key := str(i + 1) if i < 9 else ""
@@ -535,8 +587,9 @@ func _refresh_hand() -> void:
 		if combat.hand_used[i]:
 			b.modulate = Color(1, 1, 1, 0.3)
 			b.tooltip_text += "\n(sur la ligne : clic pour la retirer)"
+			b.disabled = _input_locked()
 		else:
-			b.disabled = full or combat.over
+			b.disabled = full or combat.over or _input_locked()
 		b.pressed.connect(_on_place.bind(i))
 		b.gui_input.connect(_on_hand_input.bind(i))
 		hand_row.add_child(b)
@@ -545,6 +598,12 @@ func _refresh_hand() -> void:
 func _refresh_status() -> void:
 	if combat.over:
 		status_label.text = ""
+		return
+	if _input_locked():
+		if _acting_enemy >= 0 and _acting_enemy < combat.enemies.size():
+			status_label.text = "[color=#%s]tour ennemi : %s.exe s'exécute...[/color]" % [_hex(EXEC_COL), _escape(combat.enemies[_acting_enemy].name)]
+		else:
+			status_label.text = "[color=#%s]fin du tour joueur...[/color]" % _hex(WARN)
 		return
 	if combat.has_intellisense() and not combat.line.is_empty():
 		var p := combat.preview()
@@ -599,37 +658,95 @@ func _escape(text: String) -> String:
 
 # ================================================================ entrées
 
+## Vrai pendant la résolution du tour : toutes les entrées du joueur sont ignorées.
+func _input_locked() -> bool:
+	return _resolving_ui or (combat != null and combat.resolving)
+
+
 func _on_place(i: int) -> void:
-	if combat and combat.place_from_hand(i):
+	if combat and not _input_locked() and combat.place_from_hand(i):
 		sfx.play("key", -4.0)
 
 
 func _on_keyword(i: int) -> void:
-	if combat and i < _keywords.size() and combat.place_keyword(_keywords[i]):
+	if combat and not _input_locked() and i < _keywords.size() and combat.place_keyword(_keywords[i]):
 		sfx.play("key", -6.0)
 
 
 func _on_unplace(i: int) -> void:
-	if combat and combat.unplace(i):
+	if combat and not _input_locked() and combat.unplace(i):
 		sfx.play("key", -8.0)
 
 
 func _on_discard(i: int) -> void:
-	if combat and combat.discard_from_hand(i):
+	if combat and not _input_locked() and combat.discard_from_hand(i):
 		sfx.play("shield", -4.0)
 
 
 func _on_clear() -> void:
-	if combat and not combat.line.is_empty():
+	if combat and not _input_locked() and not combat.line.is_empty():
 		combat.clear_line()
 		sfx.play("key", -8.0)
 
 
+## Joue la phrase, puis la fin du tour étape par étape (avec des pauses pour voir chaque effet).
+## Peut être attendue (await) : elle se termine quand le joueur peut rejouer.
 func _on_execute() -> void:
-	if combat == null or combat.over or overlay.visible:
+	if combat == null or combat.over or overlay.visible or _input_locked():
 		return
 	sfx.play("enter")
-	combat.execute()
+	var c := combat
+	_resolving_ui = true
+	c.play_line()
+	_refresh()   # en-tête à jour : bouclier, registres, PV après la phrase
+	if c.resolving:
+		await _pause(Content.TURN_PAUSE_AFTER_LINE)
+	# Après chaque pause, si un autre combat a commencé (victoire par la brûlure au tutoriel,
+	# défaite puis nouvelle run, récompense choisie vite), cette coroutine s'arrête sans
+	# toucher à _resolving_ui ni à _acting_enemy : ils appartiennent au nouveau combat.
+	while c.resolving and combat == c:
+		var next := c.upcoming_step()
+		match next["step"]:
+			Combat.Step.END_OF_PLAYER_TURN:
+				var has_effect := _end_of_turn_has_effect(c)
+				c.next_step()
+				if has_effect and c.resolving and combat == c:
+					await _pause(Content.TURN_PAUSE_AFTER_BURN)
+			Combat.Step.ENEMY:
+				_acting_enemy = next["index"]
+				_refresh()
+				await _pause(Content.TURN_PAUSE_BEFORE_ENEMY)
+				if combat != c:
+					return
+				c.next_step()
+				if c.resolving and combat == c:
+					await _pause(Content.TURN_PAUSE_AFTER_ENEMY)
+				if combat != c:
+					return
+				_acting_enemy = -1
+			_:
+				c.next_step()
+	if combat != c:
+		return
+	_acting_enemy = -1
+	_resolving_ui = false
+	_refresh()
+
+
+## La brûlure ou garbage_collector vont-ils faire quelque chose? (sinon, pas de pause)
+func _end_of_turn_has_effect(c: Combat) -> bool:
+	if c.run.has_relic(&"garbage_collector") and c.hand.size() > 0:
+		return true
+	for e in c.enemies:
+		if e.alive() and e.burn > 0:
+			return true
+	return false
+
+
+func _pause(seconds: float) -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().create_timer(seconds).timeout
 
 
 func _on_hand_input(event: InputEvent, i: int) -> void:
@@ -639,13 +756,16 @@ func _on_hand_input(event: InputEvent, i: int) -> void:
 
 func _on_enemy_input(event: InputEvent, i: int) -> void:
 	if event is InputEventMouseButton and event.is_pressed() and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-		if combat:
+		if combat and not _input_locked():
 			combat.select_target(i)
 			sfx.play("key", -10.0)
 
 
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.is_pressed() or event.is_echo() or overlay.visible or combat == null:
+		return
+	if _input_locked():
+		get_viewport().set_input_as_handled()   # entrées ignorées pendant la résolution du tour
 		return
 	var k := event as InputEventKey
 	var handled := true
@@ -752,7 +872,7 @@ func _float_text(pos: Vector2, text: String, color: Color) -> void:
 	l.add_theme_font_size_override("font_size", 28)
 	fx_layer.add_child(l)
 	l.position = pos
-	var tw := create_tween()
+	var tw := l.create_tween()   # liée au texte : s'arrête s'il est retiré par _clear_fx()
 	tw.set_parallel(true)
 	tw.tween_property(l, "position:y", pos.y - 60, 0.9).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 	tw.tween_property(l, "modulate:a", 0.0, 0.6).set_delay(0.3)
@@ -761,9 +881,18 @@ func _float_text(pos: Vector2, text: String, color: Color) -> void:
 
 # ================================================================ récompenses
 
+## Vide l'écran superposé avant d'en afficher un autre (ou de le fermer).
 func _clear_overlay() -> void:
+	_clear_fx()
 	for child in overlay_box.get_children():
 		overlay_box.remove_child(child)
+		child.queue_free()
+
+
+## Retire les textes flottants encore affichés (changement de combat, écran superposé).
+func _clear_fx() -> void:
+	for child in fx_layer.get_children():
+		fx_layer.remove_child(child)
 		child.queue_free()
 
 

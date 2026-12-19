@@ -13,6 +13,11 @@ signal tutorial_message(text: String)
 signal finished(victory: bool)
 
 enum Mode { NORMAL, TUTORIAL, PREVIEW }
+## Étapes de la fin d'un tour, jouées une à une par next_step() (ou toutes d'un coup par finish_turn()).
+## END_OF_PLAYER_TURN : relique garbage_collector et brûlure des ennemis.
+## ENEMY : un ennemi agit (son index est dans la clé "index").
+## NEW_TURN : début du tour suivant du joueur (bouclier remis à 0, main complétée).
+enum Step { NONE, END_OF_PLAYER_TURN, ENEMY, NEW_TURN }
 
 var run: RunState
 var rng: RandomNumberGenerator
@@ -41,6 +46,14 @@ var last_error: String = ""
 var effect_total: int = 0
 var timeouts: int = 0
 var overflows: int = 0
+## Vrai entre la fin de la phrase du joueur et le début de son tour suivant.
+## Pendant ce temps, les actions du joueur sont refusées.
+var resolving: bool = false
+var _next_step: Step = Step.NONE
+## Prochain ennemi à examiner, et nombre d'ennemis qui jouent ce tour
+## (les processus créés pendant le tour ennemi n'agissent qu'au tour suivant).
+var _enemy_cursor: int = 0
+var _enemy_count: int = 0
 
 
 func _init(p_run: RunState, enemy_ids: Array, p_rng: RandomNumberGenerator, p_mode: Mode = Mode.NORMAL) -> void:
@@ -92,6 +105,8 @@ func current_target() -> int:
 
 
 func select_target(index: int) -> void:
+	if resolving:
+		return
 	if index >= 0 and index < enemies.size() and enemies[index].alive():
 		target_index = index
 		changed.emit()
@@ -123,7 +138,7 @@ func program_text(tokens: Array = line) -> String:
 
 ## Place la carte n° index de la main. Si elle est déjà sur la ligne, la retire.
 func place_from_hand(index: int) -> bool:
-	if over or index < 0 or index >= hand.size():
+	if over or resolving or index < 0 or index >= hand.size():
 		return false
 	if hand_used[index]:
 		return unplace(line_src.find(index))
@@ -137,7 +152,7 @@ func place_from_hand(index: int) -> bool:
 
 
 func place_keyword(t: TokenDef) -> bool:
-	if over or line.size() >= max_slots():
+	if over or resolving or line.size() >= max_slots():
 		return false
 	line.append(t)
 	line_src.append(-1)
@@ -146,7 +161,7 @@ func place_keyword(t: TokenDef) -> bool:
 
 
 func unplace(line_index: int) -> bool:
-	if over or line_index < 0 or line_index >= line.size():
+	if over or resolving or line_index < 0 or line_index >= line.size():
 		return false
 	var src := line_src[line_index]
 	if src >= 0:
@@ -158,6 +173,8 @@ func unplace(line_index: int) -> bool:
 
 
 func clear_line() -> void:
+	if resolving:
+		return
 	for src in line_src:
 		if src >= 0:
 			hand_used[src] = false
@@ -168,7 +185,7 @@ func clear_line() -> void:
 
 ## Défausse une carte de la main et la remplace sur place (les numéros ne bougent pas).
 func discard_from_hand(index: int) -> bool:
-	if over or discards_left <= 0 or index < 0 or index >= hand.size() or hand_used[index]:
+	if over or resolving or discards_left <= 0 or index < 0 or index >= hand.size() or hand_used[index]:
 		return false
 	discards_left -= 1
 	var old := hand[index]
@@ -213,8 +230,19 @@ func preview(tokens: Array = line) -> Dictionary:
 	return {"ok": true, "error": "", "complexity": c, "multiplier": mult, "text": _describe_diff(sim)}
 
 
+## Joue la phrase puis toute la fin du tour, sans attendre (tests, bot, aperçu).
 func execute() -> void:
-	if over:
+	if over or resolving:
+		return
+	play_line()
+	finish_turn()
+
+
+## Joue seulement la phrase du joueur. Si le tour se termine, la résolution commence
+## (resolving = vrai) : l'interface la joue ensuite étape par étape avec next_step(),
+## ou d'un coup avec finish_turn().
+func play_line() -> void:
+	if over or resolving:
 		return
 	if line.is_empty():
 		say("$ (ligne vide) : tour passé", "info")
@@ -237,6 +265,12 @@ func execute() -> void:
 		changed.emit()
 		return
 	_end_player_turn()
+
+
+## Joue toutes les étapes restantes de la résolution, sans attendre.
+func finish_turn() -> void:
+	while resolving:
+		next_step()
 
 
 func _fail(message: String) -> void:
@@ -444,6 +478,7 @@ func _damage_player(amount: int, source: String, ignore_shield: bool = false) ->
 	if run.hp <= 0 and not over:
 		over = true
 		victory = false
+		_stop_resolving()
 		say("SEGFAULT : ton processus a été terminé.", "err")
 		changed.emit()
 		finished.emit(false)
@@ -456,6 +491,7 @@ func _check_victory() -> bool:
 	if alive_enemy_indices().is_empty():
 		over = true
 		victory = true
+		_stop_resolving()
 		say("tous les processus ennemis sont terminés.", "ok")
 		changed.emit()
 		finished.emit(true)
@@ -481,9 +517,59 @@ func _start_player_turn() -> void:
 	changed.emit()
 
 
+## La phrase du joueur est jouée : la résolution du tour commence.
+## Émet changed : l'interface voit resolving = vrai (ligne vide, échec, phrase jouée).
 func _end_player_turn() -> void:
 	if over:
 		return
+	resolving = true
+	_next_step = Step.END_OF_PLAYER_TURN
+	changed.emit()
+
+
+## Arrête la résolution (combat terminé ou nouveau tour).
+func _stop_resolving() -> void:
+	resolving = false
+	_next_step = Step.NONE
+
+
+## Décrit la prochaine étape sans la jouer : { "step": Step, "index": int }.
+## "index" est l'ennemi qui va agir (ou -1). step vaut Step.NONE hors résolution.
+func upcoming_step() -> Dictionary:
+	if not resolving or over:
+		return {"step": Step.NONE, "index": -1}
+	if _next_step == Step.ENEMY:
+		var idx := _next_acting_enemy()
+		if idx >= 0:
+			return {"step": Step.ENEMY, "index": idx}
+		return {"step": Step.NEW_TURN, "index": -1}
+	return {"step": _next_step, "index": -1}
+
+
+## Joue la prochaine étape de la résolution et la décrit : { "step": Step, "index": int }.
+## Émet changed une seule fois par étape jouée (aucune fois hors résolution) :
+## si le combat se termine, c'est _damage_player() ou _check_victory() qui l'émet.
+func next_step() -> Dictionary:
+	var info := upcoming_step()
+	match info["step"]:
+		Step.END_OF_PLAYER_TURN:
+			_resolve_end_of_player_turn()
+			if not over:
+				changed.emit()
+		Step.ENEMY:
+			_enemy_act(info["index"])
+			_enemy_cursor = info["index"] + 1
+			if not over:
+				changed.emit()
+		Step.NEW_TURN:
+			_stop_resolving()
+			_start_player_turn()   # émet changed
+		_:
+			_stop_resolving()
+	return info
+
+
+func _resolve_end_of_player_turn() -> void:
 	if run.has_relic(&"garbage_collector") and hand.size() > 0:
 		player_shield += hand.size()
 		say("garbage_collector : +%d bouclier" % hand.size(), "ok")
@@ -499,47 +585,48 @@ func _end_player_turn() -> void:
 				say("%s : processus terminé." % e.name, "ok")
 	if _check_victory():
 		return
-	_enemy_turn()
-	if over:
-		return
-	_start_player_turn()
+	_next_step = Step.ENEMY
+	_enemy_cursor = 0
+	_enemy_count = enemies.size()
 
 
-func _enemy_turn() -> void:
-	var count := enemies.size()
-	for idx in count:
-		var e := enemies[idx]
-		if over:
-			return
-		if not e.alive():
-			continue
-		e.shield = 0
-		var intent := e.current_intent()
-		var value: int = intent.get("value", 0)
-		match String(intent["type"]):
-			"attack":
-				_damage_player(value, e.name + " attaque")
-			"defend":
-				e.shield += value
-				say("%s : +%d bouclier" % [e.name, value], "enemy")
-			"attack_defend":
-				var sh: int = intent["shield"]
-				e.shield += sh
-				say("%s : +%d bouclier" % [e.name, sh], "enemy")
-				_damage_player(value, e.name + " attaque")
-			"leak":
-				leak += 1
-				say("%s : fuite mémoire, ta ligne perd 1 emplacement" % e.name, "enemy")
-				_damage_player(value, e.name + " attaque")
-			"charge":
-				say("%s compile quelque chose... prochain tour : attaque lourde" % e.name, "enemy")
-			"spawn":
-				if alive_enemy_indices().size() < 5:
-					enemies.append(Enemy.new(Content.enemy_def(&"child")))
-					say("%s : fork() crée un child_process" % e.name, "enemy")
-				else:
-					say("%s : fork() échoue, trop de processus" % e.name, "enemy")
-		e.intent_index += 1
+## Prochain ennemi vivant qui doit encore agir ce tour, ou -1.
+func _next_acting_enemy() -> int:
+	for idx in range(_enemy_cursor, _enemy_count):
+		if enemies[idx].alive():
+			return idx
+	return -1
+
+
+func _enemy_act(idx: int) -> void:
+	var e := enemies[idx]
+	e.shield = 0
+	var intent := e.current_intent()
+	var value: int = intent.get("value", 0)
+	match String(intent["type"]):
+		"attack":
+			_damage_player(value, e.name + " attaque")
+		"defend":
+			e.shield += value
+			say("%s : +%d bouclier" % [e.name, value], "enemy")
+		"attack_defend":
+			var sh: int = intent["shield"]
+			e.shield += sh
+			say("%s : +%d bouclier" % [e.name, sh], "enemy")
+			_damage_player(value, e.name + " attaque")
+		"leak":
+			leak += 1
+			say("%s : fuite mémoire, ta ligne perd 1 emplacement" % e.name, "enemy")
+			_damage_player(value, e.name + " attaque")
+		"charge":
+			say("%s compile quelque chose... prochain tour : attaque lourde" % e.name, "enemy")
+		"spawn":
+			if alive_enemy_indices().size() < 5:
+				enemies.append(Enemy.new(Content.enemy_def(&"child")))
+				say("%s : fork() crée un child_process" % e.name, "enemy")
+			else:
+				say("%s : fork() échoue, trop de processus" % e.name, "enemy")
+	e.intent_index += 1
 
 
 func _refill_hand() -> void:
