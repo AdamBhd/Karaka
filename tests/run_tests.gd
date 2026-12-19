@@ -18,6 +18,7 @@ func _init() -> void:
 	_test_execution()
 	_test_v02()
 	_test_v03()
+	_test_tour_en_etapes()
 	if runs > 0:
 		Bot.simulate(runs, self)
 	print("\n==== %d réussis, %d échoués ====" % [_passed, _failed])
@@ -63,11 +64,29 @@ func _combat(features: Array = [], relics: Array = [], enemies: Array = [&"dummy
 
 ## Met directement une ligne (sans passer par la main) et l'exécute.
 func _exec(c: Combat, ids: Array) -> void:
+	_set_line(c, ids)
+	c.execute()
+
+
+## Met directement une ligne (sans passer par la main), sans l'exécuter.
+func _set_line(c: Combat, ids: Array) -> void:
 	c.clear_line()
 	for t in toks(ids):
 		c.line.append(t)
 		c.line_src.append(-1)
-	c.execute()
+
+
+## Résumé de l'état d'un combat, pour comparer deux déroulements.
+static func _etat(c: Combat) -> String:
+	var parts: PackedStringArray = []
+	parts.append("pv=%d bouclier=%d tour=%d fuite=%d over=%s" % [c.run.hp, c.player_shield, c.turn, c.leak, c.over])
+	for e in c.enemies:
+		parts.append("%s:%d/%d/%d/%d" % [e.name, e.hp, e.shield, e.burn, e.intent_index])
+	for t in c.hand:
+		parts.append(String(t.id))
+	parts.append("pioche=%s" % [c.draw_pile])
+	parts.append("rng=%d" % c.rng.state)
+	return " ".join(parts)
 
 
 # ---------------------------------------------------------------- parseur
@@ -282,3 +301,86 @@ func _test_v03() -> void:
 	# appel(1) + modif(1) + base(1) = 3 -> x1.5 ; @puissant x2 : 6 * 3 = 18
 	check(c.enemies[0].hp == 34 - 18, "appel de fonction : 18 dégâts (PV %d)" % c.enemies[0].hp)
 	check(c.exhausted.has(f.id), "la fonction s'épuise après l'appel")
+
+
+# ---------------------------------------------------------------- T-003 : tour en étapes
+
+func _test_tour_en_etapes() -> void:
+	print("T-003 : résolution du tour en étapes")
+	# la phrase est jouée seule : le bouclier est visible avant le tour ennemi
+	var c := _combat([], [], [&"dummy", &"dummy"])
+	var hp := c.run.hp
+	_set_line(c, [&"proteger", &"moi"])
+	c.play_line()
+	check(c.resolving and c.player_shield == 5 and c.turn == 1, "après la phrase : bouclier 5 visible, tour pas encore fini (%d)" % c.player_shield)
+	check(c.upcoming_step()["step"] == Combat.Step.END_OF_PLAYER_TURN, "première étape : fin du tour du joueur (brûlure)")
+
+	# le bouclier est présent au moment où chaque ennemi attaque
+	var au_coup: Array = []
+	var noter := func(_amount: int) -> void: au_coup.append(c.player_shield)
+	c.player_hit.connect(noter)
+	var bouclier_avant: Array = []
+	var etapes: Array = []
+	while c.resolving:
+		var prochaine := c.upcoming_step()
+		bouclier_avant.append(c.player_shield)
+		var faite := c.next_step()
+		check(faite["step"] == prochaine["step"] and faite["index"] == prochaine["index"], "upcoming_step annonce l'étape jouée (%s)" % [faite])
+		etapes.append([faite["step"], faite["index"]])
+	c.player_hit.disconnect(noter)   # sinon la lambda garde le combat en vie (cycle de références)
+	var attendu := [[Combat.Step.END_OF_PLAYER_TURN, -1], [Combat.Step.ENEMY, 0], [Combat.Step.ENEMY, 1], [Combat.Step.NEW_TURN, -1]]
+	check(etapes == attendu, "les ennemis agissent un par un : %s" % [etapes])
+	check(bouclier_avant == [5, 5, 2, 0], "le bouclier baisse à chaque attaque absorbée : %s" % [bouclier_avant])
+	check(au_coup == [2, 0], "bouclier encore présent quand les ennemis attaquent (après chaque coup : %s)" % [au_coup])
+	check(c.run.hp == hp - 1 and c.player_shield == 0 and c.turn == 2 and not c.resolving, "nouveau tour : 1 dégât subi, bouclier remis à 0 (PV %d)" % c.run.hp)
+
+	# entrées refusées pendant la résolution
+	c = _combat([], [], [&"dummy", &"dummy"])
+	_set_line(c, [&"frapper", &"ennemi"])
+	c.play_line()
+	var main_avant := _etat(c)
+	var refus := not c.place_from_hand(0) and not c.place_keyword(Content.token(&"ennemi")) and not c.discard_from_hand(0) and not c.unplace(0)
+	c.select_target(1)
+	c.execute()
+	c.play_line()
+	c.clear_line()
+	check(refus and c.target_index == 0 and c.discards_left == Content.DISCARDS_PER_COMBAT and _etat(c) == main_avant and c.resolving, "entrées ignorées pendant la résolution")
+	c.finish_turn()
+	check(not c.resolving and c.turn == 2 and c.place_keyword(Content.token(&"ennemi")), "finish_turn termine le tour, les entrées reviennent")
+
+	# même logique : execute() et le pas à pas donnent exactement le même état
+	for cas in [
+		[[&"dummy", &"dummy"], [&"bruler", &"ennemi"]],
+		[[&"dummy"], [&"ennemi", &"frapper"]],
+		[[&"fork_bomb"], []],
+		[[&"memory_leak"], [&"proteger", &"moi"]],
+	]:
+		var a := _combat([], [&"garbage_collector"], cas[0], 7)
+		var b := _combat([], [&"garbage_collector"], cas[0], 7)
+		for tour in 3:
+			_exec(a, cas[1])
+			_set_line(b, cas[1])
+			b.play_line()
+			while b.resolving:
+				b.next_step()
+		check(_etat(a) == _etat(b), "pas à pas = execute() sur 3 tours (%s)" % [cas[0]])
+
+	# un processus créé pendant le tour ennemi n'agit qu'au tour suivant
+	c = _combat([], [], [&"fork_bomb"])
+	_set_line(c, [])
+	c.play_line()
+	var ennemis_qui_jouent: Array = []
+	while c.resolving:
+		var e := c.next_step()
+		if e["step"] == Combat.Step.ENEMY:
+			ennemis_qui_jouent.append(e["index"])
+	check(ennemis_qui_jouent == [0] and c.enemies.size() == 2, "fork_bomb : le child_process n'agit pas le tour de sa création")
+
+	# victoire par la brûlure : la résolution s'arrête
+	c = _combat()
+	c.enemies[0].hp = 1
+	c.enemies[0].burn = 2
+	_set_line(c, [])
+	c.play_line()
+	c.next_step()
+	check(c.victory and not c.resolving and c.upcoming_step()["step"] == Combat.Step.NONE, "victoire par la brûlure : résolution terminée")
