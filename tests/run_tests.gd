@@ -18,7 +18,7 @@ func _init() -> void:
 	_test_execution()
 	_test_v02()
 	_test_v03()
-	_test_tour_en_etapes()
+	_test_stepwise_turn()
 	if runs > 0:
 		Bot.simulate(runs, self)
 	print("\n==== %d réussis, %d échoués ====" % [_passed, _failed])
@@ -77,14 +77,20 @@ func _set_line(c: Combat, ids: Array) -> void:
 
 
 ## Résumé de l'état d'un combat, pour comparer deux déroulements.
-static func _etat(c: Combat) -> String:
+static func _state(c: Combat) -> String:
 	var parts: PackedStringArray = []
-	parts.append("pv=%d bouclier=%d tour=%d fuite=%d over=%s" % [c.run.hp, c.player_shield, c.turn, c.leak, c.over])
+	parts.append("pv=%d bouclier=%d tour=%d fuite=%d over=%s victoire=%s resolving=%s" % [c.run.hp, c.player_shield, c.turn, c.leak, c.over, c.victory, c.resolving])
+	parts.append("cible=%d gc=%d catch=%s erreur=%s" % [c.target_index, c.discards_left, c.catch_available, c.last_error])
+	parts.append("effet=%d timeouts=%d overflows=%d registres=%s" % [c.effect_total, c.timeouts, c.overflows, c.run.registers])
 	for e in c.enemies:
 		parts.append("%s:%d/%d/%d/%d" % [e.name, e.hp, e.shield, e.burn, e.intent_index])
 	for t in c.hand:
 		parts.append(String(t.id))
+	parts.append("utilisées=%s" % [c.hand_used])
+	parts.append("ligne=%s" % [c.program_text()])
 	parts.append("pioche=%s" % [c.draw_pile])
+	parts.append("défausse=%s" % [c.discard_pile])
+	parts.append("épuisées=%s" % [c.exhausted])
 	parts.append("rng=%d" % c.rng.state)
 	return " ".join(parts)
 
@@ -305,7 +311,7 @@ func _test_v03() -> void:
 
 # ---------------------------------------------------------------- T-003 : tour en étapes
 
-func _test_tour_en_etapes() -> void:
+func _test_stepwise_turn() -> void:
 	print("T-003 : résolution du tour en étapes")
 	# la phrase est jouée seule : le bouclier est visible avant le tour ennemi
 	var c := _combat([], [], [&"dummy", &"dummy"])
@@ -316,65 +322,76 @@ func _test_tour_en_etapes() -> void:
 	check(c.upcoming_step()["step"] == Combat.Step.END_OF_PLAYER_TURN, "première étape : fin du tour du joueur (brûlure)")
 
 	# le bouclier est présent au moment où chaque ennemi attaque
-	var au_coup: Array = []
-	var noter := func(_amount: int) -> void: au_coup.append(c.player_shield)
-	c.player_hit.connect(noter)
-	var bouclier_avant: Array = []
-	var etapes: Array = []
+	var shield_at_hit: Array = []
+	var record_hit := func(_amount: int) -> void: shield_at_hit.append(c.player_shield)
+	c.player_hit.connect(record_hit)
+	var shield_before: Array = []
+	var steps: Array = []
 	while c.resolving:
-		var prochaine := c.upcoming_step()
-		bouclier_avant.append(c.player_shield)
-		var faite := c.next_step()
-		check(faite["step"] == prochaine["step"] and faite["index"] == prochaine["index"], "upcoming_step annonce l'étape jouée (%s)" % [faite])
-		etapes.append([faite["step"], faite["index"]])
-	c.player_hit.disconnect(noter)   # sinon la lambda garde le combat en vie (cycle de références)
-	var attendu := [[Combat.Step.END_OF_PLAYER_TURN, -1], [Combat.Step.ENEMY, 0], [Combat.Step.ENEMY, 1], [Combat.Step.NEW_TURN, -1]]
-	check(etapes == attendu, "les ennemis agissent un par un : %s" % [etapes])
-	check(bouclier_avant == [5, 5, 2, 0], "le bouclier baisse à chaque attaque absorbée : %s" % [bouclier_avant])
-	check(au_coup == [2, 0], "bouclier encore présent quand les ennemis attaquent (après chaque coup : %s)" % [au_coup])
+		var upcoming := c.upcoming_step()
+		shield_before.append(c.player_shield)
+		var played := c.next_step()
+		check(played["step"] == upcoming["step"] and played["index"] == upcoming["index"], "upcoming_step annonce l'étape jouée (%s)" % [played])
+		steps.append([played["step"], played["index"]])
+	c.player_hit.disconnect(record_hit)   # sinon la lambda garde le combat en vie (cycle de références)
+	var expected := [[Combat.Step.END_OF_PLAYER_TURN, -1], [Combat.Step.ENEMY, 0], [Combat.Step.ENEMY, 1], [Combat.Step.NEW_TURN, -1]]
+	check(steps == expected, "les ennemis agissent un par un : %s" % [steps])
+	check(shield_before == [5, 5, 2, 0], "le bouclier baisse à chaque attaque absorbée : %s" % [shield_before])
+	check(shield_at_hit == [2, 0], "bouclier encore présent quand les ennemis attaquent (après chaque coup : %s)" % [shield_at_hit])
 	check(c.run.hp == hp - 1 and c.player_shield == 0 and c.turn == 2 and not c.resolving, "nouveau tour : 1 dégât subi, bouclier remis à 0 (PV %d)" % c.run.hp)
 
 	# entrées refusées pendant la résolution
 	c = _combat([], [], [&"dummy", &"dummy"])
 	_set_line(c, [&"frapper", &"ennemi"])
 	c.play_line()
-	var main_avant := _etat(c)
-	var refus := not c.place_from_hand(0) and not c.place_keyword(Content.token(&"ennemi")) and not c.discard_from_hand(0) and not c.unplace(0)
+	check(c.resolving and c.line.is_empty(), "pendant la résolution, la ligne est déjà vide (cartes consommées)")
+	var state_before := _state(c)
+	var refused := not c.place_from_hand(0) and not c.place_keyword(Content.token(&"ennemi")) and not c.discard_from_hand(0) and not c.unplace(0)
 	c.select_target(1)
+	c.cycle_target()
 	c.execute()
 	c.play_line()
 	c.clear_line()
-	check(refus and c.target_index == 0 and c.discards_left == Content.DISCARDS_PER_COMBAT and _etat(c) == main_avant and c.resolving, "entrées ignorées pendant la résolution")
+	check(refused and c.target_index == 0 and c.discards_left == Content.DISCARDS_PER_COMBAT and _state(c) == state_before and c.resolving, "entrées ignorées pendant la résolution (cible, Tab, défausse, exécution)")
+	# un jeton réellement présent sur la ligne ne peut être ni retiré ni effacé
+	c.line.append(Content.token(&"moi"))
+	c.line_src.append(-1)
+	var with_token := _state(c)
+	var unplaced := c.unplace(0)
+	c.clear_line()
+	check(not unplaced and c.line.size() == 1 and _state(c) == with_token, "unplace et clear_line refusés avec un jeton sur la ligne")
+	c.line.clear()
+	c.line_src.clear()
 	c.finish_turn()
 	check(not c.resolving and c.turn == 2 and c.place_keyword(Content.token(&"ennemi")), "finish_turn termine le tour, les entrées reviennent")
 
 	# même logique : execute() et le pas à pas donnent exactement le même état
-	for cas in [
+	for case in [
 		[[&"dummy", &"dummy"], [&"bruler", &"ennemi"]],
 		[[&"dummy"], [&"ennemi", &"frapper"]],
 		[[&"fork_bomb"], []],
 		[[&"memory_leak"], [&"proteger", &"moi"]],
 	]:
-		var a := _combat([], [&"garbage_collector"], cas[0], 7)
-		var b := _combat([], [&"garbage_collector"], cas[0], 7)
-		for tour in 3:
-			_exec(a, cas[1])
-			_set_line(b, cas[1])
+		var a := _combat([], [&"garbage_collector"], case[0], 7)
+		var b := _combat([], [&"garbage_collector"], case[0], 7)
+		for turn in 3:
+			_exec(a, case[1])
+			_set_line(b, case[1])
 			b.play_line()
 			while b.resolving:
 				b.next_step()
-		check(_etat(a) == _etat(b), "pas à pas = execute() sur 3 tours (%s)" % [cas[0]])
+		check(_state(a) == _state(b), "pas à pas = execute() sur 3 tours (%s)" % [case[0]])
 
 	# un processus créé pendant le tour ennemi n'agit qu'au tour suivant
 	c = _combat([], [], [&"fork_bomb"])
 	_set_line(c, [])
 	c.play_line()
-	var ennemis_qui_jouent: Array = []
+	var acting_enemies: Array = []
 	while c.resolving:
-		var e := c.next_step()
-		if e["step"] == Combat.Step.ENEMY:
-			ennemis_qui_jouent.append(e["index"])
-	check(ennemis_qui_jouent == [0] and c.enemies.size() == 2, "fork_bomb : le child_process n'agit pas le tour de sa création")
+		var step := c.next_step()
+		if step["step"] == Combat.Step.ENEMY:
+			acting_enemies.append(step["index"])
+	check(acting_enemies == [0] and c.enemies.size() == 2, "fork_bomb : le child_process n'agit pas le tour de sa création")
 
 	# victoire par la brûlure : la résolution s'arrête
 	c = _combat()
@@ -384,3 +401,81 @@ func _test_tour_en_etapes() -> void:
 	c.play_line()
 	c.next_step()
 	check(c.victory and not c.resolving and c.upcoming_step()["step"] == Combat.Step.NONE, "victoire par la brûlure : résolution terminée")
+
+	# cas limite : le 1er ennemi sur 2 tue le joueur, le 2e n'agit pas
+	c = _combat([], [], [&"dummy", &"dummy"])
+	c.run.hp = 2
+	_set_line(c, [])
+	c.play_line()
+	c.next_step()   # fin du tour du joueur
+	var death_step := c.next_step()
+	check(death_step["step"] == Combat.Step.ENEMY and death_step["index"] == 0, "le 1er ennemi agit")
+	check(c.over and not c.victory and not c.resolving and c.run.hp == 0, "mort du joueur : combat fini, résolution arrêtée")
+	check(c.enemies[1].intent_index == 0 and c.upcoming_step()["step"] == Combat.Step.NONE, "le 2e ennemi n'agit pas après la mort du joueur")
+	var after_death := _state(c)
+	c.next_step()
+	c.finish_turn()
+	check(_state(c) == after_death, "next_step et finish_turn ne font plus rien après la mort")
+
+	# cas limite : le combat finit pendant la phrase (pas de résolution)
+	c = _combat()
+	c.enemies[0].hp = 1
+	_set_line(c, [&"frapper", &"ennemi"])
+	c.play_line()
+	check(c.over and c.victory and not c.resolving and c.turn == 1, "victoire directe pendant la phrase : pas de résolution")
+	c = _combat([], [&"boucle_while"])
+	c.run.hp = Content.TIMEOUT_DAMAGE
+	_set_line(c, [&"tant_que", &"c_pv_bas", &"proteger", &"moi"])
+	c.play_line()
+	check(c.over and not c.victory and not c.resolving and c.timeouts == 1 and c.enemies[0].intent_index == 0, "mort par TIMEOUT pendant la phrase : pas de résolution, l'ennemi n'agit pas")
+
+	# cas limite : phrase invalide interceptée par try_catch (le tour continue)
+	c = _combat([], [&"try_catch"])
+	_set_line(c, [&"ennemi", &"frapper"])
+	c.play_line()
+	check(not c.resolving and c.turn == 1 and not c.catch_available and c.last_error != "", "try_catch : pas de résolution, tour 1, try_catch consommé")
+	# ... et sans try_catch, l'échec lance la résolution
+	c = _combat()
+	_set_line(c, [&"ennemi", &"frapper"])
+	c.play_line()
+	check(c.resolving and c.turn == 1, "échec sans try_catch : la résolution commence")
+
+	# émissions de changed : l'interface voit chaque passage de resolving
+	c = _combat([], [], [&"dummy", &"dummy"])
+	var seen: Array = []
+	var record_changed := func() -> void: seen.append(c.resolving)
+	c.changed.connect(record_changed)
+	_set_line(c, [])
+	seen.clear()
+	c.play_line()
+	check(seen == [true], "ligne vide : un changed avec resolving = vrai (%s)" % [seen])
+	seen.clear()
+	c.next_step()   # fin du tour du joueur
+	c.next_step()   # ennemi 0
+	c.next_step()   # ennemi 1
+	check(seen == [true, true, true], "un changed par étape jouée (%s)" % [seen])
+	seen.clear()
+	c.next_step()   # nouveau tour
+	check(seen == [false], "NEW_TURN : un seul changed, resolving = faux (%s)" % [seen])
+	seen.clear()
+	c.next_step()   # hors résolution
+	check(seen.is_empty(), "hors résolution : next_step n'émet rien")
+	_set_line(c, [&"ennemi", &"frapper"])
+	seen.clear()
+	c.play_line()
+	check(seen.size() >= 1 and seen[-1] == true, "échec sans try_catch : changed reçu avec resolving = vrai (%s)" % [seen])
+	c.finish_turn()
+	c.changed.disconnect(record_changed)
+	# mort pendant une étape (combat neuf : le 1er dummy attaque à son 1er tour)
+	var d := _combat([], [], [&"dummy", &"dummy"])
+	var seen_death: Array = []
+	var record_death := func() -> void: seen_death.append(d.resolving)
+	d.changed.connect(record_death)
+	d.run.hp = 2
+	_set_line(d, [])
+	d.play_line()
+	d.next_step()
+	seen_death.clear()
+	d.next_step()   # le 1er ennemi tue le joueur
+	check(seen_death == [false] and d.over, "mort pendant une étape : un seul changed, resolving déjà faux (%s)" % [seen_death])
+	d.changed.disconnect(record_death)
