@@ -255,6 +255,43 @@ Critères d'acceptation :
 - [ ] Le harnais n'utilise que l'API publique de `Combat`, `RunState` et `GameState` : aucune règle du jeu dupliquée.
 - [ ] Le README explique en quelques lignes comment l'utiliser, sans parler du code.
 
+### T-013 · Faire échouer `run_tests.gd` sur erreur d'exécution dans une sous-fonction
+
+- Statut : à faire
+- Priorité : P3
+- Assignée à : -
+- Dépend de : -
+- Fichiers probables : `tests/run_tests.gd`, `ARCHITECTURE.md`
+
+Contexte : une erreur d'exécution dans une fonction de test appelée par `_init()` (par exemple `_test_parser()`) interrompt seulement cette fonction et rend la main à `_init()`. Le garde-fou `_process` ne se déclenche donc pas et `tests/run_tests.gd` peut quitter avec le code `0` en local (prouvé par QA sur T-001 : 39 réussis, `SCRIPT ERROR`, code `0`). En CI, le problème est déjà rattrapé par la recherche de `SCRIPT ERROR`, mais un agent en local qui ne lit que le code de sortie risque de manquer l'échec.
+
+À faire :
+- Garantir que `tests/run_tests.gd` quitte avec le code `1` si une suite de tests (`_test_parser`, `_test_execution`, `_test_v02`, `_test_v03`, ou `Bot.simulate` quand `--runs > 0`) est interrompue avant sa fin normale (par exemple via des drapeaux de complétion ou un compteur de suites terminées, sans fragiliser l'ajout de nouveaux `check()`).
+- Mettre à jour `ARCHITECTURE.md` si la description du garde-fou change.
+
+Critères d'acceptation :
+- [ ] Injecter temporairement une erreur d'exécution dans `_test_parser()` fait quitter `run_tests.gd` avec le code `1`.
+- [ ] Injecter temporairement une erreur d'exécution dans `_init()` continue de faire quitter avec le code `1`.
+- [ ] Les tests normaux (`--runs=120`) réussissent avec le code `0`.
+
+### T-014 · Détecter les erreurs `push_error()` (`ERROR:`) dans la CI
+
+- Statut : à faire
+- Priorité : P3
+- Assignée à : -
+- Dépend de : T-001
+- Fichiers probables : `.github/workflows/tests.yml`
+
+Contexte : le workflow actuel vérifie seulement `SCRIPT ERROR` dans `tests.log`. Or `push_error()` (utilisé par exemple dans `scripts/core/interpreter.gd:96` et `scripts/data/content.gd:261`) écrit des lignes `ERROR:` dans Godot 4 sans forcément déclencher un `FAIL` ni un code de sortie `1`. Il faut d'abord observer un premier run réel sur GitHub Actions pour s'assurer que Godot headless sous Linux n'émet aucun `ERROR:` bénin.
+
+À faire :
+- Vérifier le journal d'un premier run GitHub Actions réussi de T-001.
+- Si aucun `ERROR:` bénin n'apparaît, remplacer `grep -q "SCRIPT ERROR" tests.log` par `grep -qE "^(SCRIPT |USER )?ERROR:" tests.log` (ancré en début de ligne pour éviter les faux positifs sur `SYNTAX ERROR` et `LINT ERROR` émis pendant le jeu), et aligner l'étape « Résumé ».
+
+Critères d'acceptation :
+- [ ] Une exécution normale de la CI réussit sans faux positif sur `SYNTAX ERROR` ou `LINT ERROR`.
+- [ ] Un appel à `push_error()` pendant les tests fait échouer la CI et apparaît dans `$GITHUB_STEP_SUMMARY`.
+
 ## Terminé
 
 ### T-012 · Installation du pipeline sur le poste d'Adam
