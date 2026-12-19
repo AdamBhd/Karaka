@@ -49,28 +49,7 @@ Critères d'acceptation :
 
 ## Tâches
 
-Ordre de passage (décidé par Adam le 2026/12/19, `demandes/20261219-retours-playtest.md`), prioritaire sur la règle 1 tant qu'il est à jour : T-001 (en revue), T-003 (en revue), T-015, T-022, T-016, T-017, T-011, T-018, T-020, T-002, puis le reste par priorité.
-
-### T-001 · Intégration continue des tests
-
-- Statut : en revue (PR #2)
-- Priorité : P1
-- Assignée à : implementeur
-- Dépend de : -
-- Fichiers probables : `.github/workflows/tests.yml`
-
-Contexte : le pipeline a besoin d'une vérification automatique et identique pour tous les agents. Sans ça, chaque agent lance les tests à sa façon (ou pas du tout).
-
-À faire :
-- Workflow GitHub Actions déclenché sur chaque push et chaque pull request.
-- Télécharger Godot 4.6.2 standard pour Linux depuis les releases officielles de `godotengine/godot`, et vérifier sa somme de contrôle.
-- Lancer d'abord `godot --headless --path . --import` : sur un clone neuf, le dossier `.godot/` n'existe pas, et les `class_name` ne sont pas encore enregistrés.
-- Lancer les tests avec `--runs=30` pour que le workflow reste rapide.
-
-Critères d'acceptation :
-- [ ] Le workflow échoue si un test échoue (le script quitte avec le code 1) et réussit sinon.
-- [ ] Le résumé des tests est visible dans le journal du workflow.
-- [ ] Le workflow prend moins de 5 minutes.
+Ordre de passage (décidé par Adam le 2026/12/19, `demandes/20261219-retours-playtest.md`), prioritaire sur la règle 1 tant qu'il est à jour : T-015, T-022, T-016, T-017, T-011, T-018, T-020, T-002, puis le reste par priorité.
 
 ### T-002 · Renommer le projet en Karaka
 
@@ -91,30 +70,6 @@ Critères d'acceptation :
 - [ ] Plus aucune occurrence de l'ancien nom dans le dépôt : `git grep -i -E "syntax[ _]poc"` ne retourne rien (`main.gd` affiche aujourd'hui `SYNTAX_POC v0.3` dans le journal et le menu). Le message d'erreur `SYNTAX ERROR` reste tel quel.
 - [ ] Le jeu se lance et affiche « Karaka » dans la barre de titre et le menu.
 - [ ] Les tests passent.
-
-### T-003 · Tour en deux phases visibles (bug du bouclier)
-
-- Statut : en revue (PR #3)
-- Priorité : P1
-- Assignée à : implementeur
-- Dépend de : -
-- Fichiers probables : `scripts/core/combat.gd`, `scripts/ui/main.gd`, `tests/run_tests.gd`
-- Demande : `demandes/20261219-retours-playtest.md` (point 1). Adam l'a mise en tête des priorités, à faire avec T-015 (dégâts trop rapides). Décision d'Adam : le bouclier du joueur se remet à 0 au début de son tour, comme maintenant.
-
-Contexte : le bouclier du joueur affiche toujours 0 dans l'en-tête. `Combat.execute()` enchaîne dans le même appel la phrase du joueur, la brûlure, le tour des ennemis et `_start_player_turn()`, qui remet le bouclier à 0. L'interface ne se rafraîchit qu'après. Le bouclier fonctionne (le journal affiche « bouclier absorbe X »), mais il est invisible. Plus largement, tout le tour ennemi arrive d'un seul coup et il faut lire le journal pour comprendre ce qui s'est passé.
-
-À faire :
-- Découper la fin du tour en étapes que l'interface peut jouer une à une : résultat de la phrase du joueur, brûlure, chaque ennemi séparément, début du tour suivant.
-- Dans l'interface : après la phrase, rafraîchir l'en-tête (bouclier, registres), attendre environ 0,8 s, puis faire jouer les ennemis un par un avec une courte pause entre chacun.
-- Garder un chemin synchrone (par exemple `Combat.finish_turn()`) pour les tests et le bot, qui doivent continuer à jouer sans attendre.
-- Bloquer les entrées du joueur pendant la résolution.
-
-Critères d'acceptation :
-- [ ] Après une phrase qui donne du bouclier, l'en-tête affiche la bonne valeur, puis la voit baisser à chaque attaque absorbée.
-- [ ] Les ennemis agissent un par un, avec un retour visuel sur celui qui agit.
-- [ ] Les entrées sont ignorées pendant la résolution du tour.
-- [ ] La logique n'a pas changé : avec la même graine (seed), le bot obtient exactement les mêmes résultats qu'avant la tâche.
-- [ ] Un test vérifie que le bouclier du joueur est encore présent au moment où les ennemis attaquent.
 
 ### T-004 · Complexité gratuite avec `->A` et `;`
 
@@ -627,6 +582,51 @@ Critères d'acceptation :
 - [ ] Les tests passent et le résumé est dans la PR.
 
 ## Terminé
+
+### T-001 · Intégration continue des tests
+
+- Statut : fait (2026/12/19, PR #2)
+- Priorité : P1
+- Assignée à : implementeur
+- Dépend de : -
+- Fichiers probables : `.github/workflows/tests.yml`
+
+Contexte : le pipeline a besoin d'une vérification automatique et identique pour tous les agents. Sans ça, chaque agent lance les tests à sa façon (ou pas du tout).
+
+À faire :
+- Workflow GitHub Actions déclenché sur chaque push et chaque pull request.
+- Télécharger Godot 4.6.2 standard pour Linux depuis les releases officielles de `godotengine/godot`, et vérifier sa somme de contrôle.
+- Lancer d'abord `godot --headless --path . --import` : sur un clone neuf, le dossier `.godot/` n'existe pas, et les `class_name` ne sont pas encore enregistrés.
+- Lancer les tests avec `--runs=30` pour que le workflow reste rapide.
+
+Critères d'acceptation :
+- [ ] Le workflow échoue si un test échoue (le script quitte avec le code 1) et réussit sinon.
+- [ ] Le résumé des tests est visible dans le journal du workflow.
+- [ ] Le workflow prend moins de 5 minutes.
+
+### T-003 · Tour en deux phases visibles (bug du bouclier)
+
+- Statut : fait (2026/12/19, PR #3)
+- Priorité : P1
+- Assignée à : implementeur
+- Dépend de : -
+- Fichiers probables : `scripts/core/combat.gd`, `scripts/ui/main.gd`, `tests/run_tests.gd`
+- Demande : `demandes/20261219-retours-playtest.md` (point 1). Adam l'a mise en tête des priorités, à faire avec T-015 (dégâts trop rapides). Décision d'Adam : le bouclier du joueur se remet à 0 au début de son tour, comme maintenant.
+
+Contexte : le bouclier du joueur affiche toujours 0 dans l'en-tête. `Combat.execute()` enchaîne dans le même appel la phrase du joueur, la brûlure, le tour des ennemis et `_start_player_turn()`, qui remet le bouclier à 0. L'interface ne se rafraîchit qu'après. Le bouclier fonctionne (le journal affiche « bouclier absorbe X »), mais il est invisible. Plus largement, tout le tour ennemi arrive d'un seul coup et il faut lire le journal pour comprendre ce qui s'est passé.
+
+À faire :
+- Découper la fin du tour en étapes que l'interface peut jouer une à une : résultat de la phrase du joueur, brûlure, chaque ennemi séparément, début du tour suivant.
+- Dans l'interface : après la phrase, rafraîchir l'en-tête (bouclier, registres), attendre environ 0,8 s, puis faire jouer les ennemis un par un avec une courte pause entre chacun.
+- Garder un chemin synchrone (par exemple `Combat.finish_turn()`) pour les tests et le bot, qui doivent continuer à jouer sans attendre.
+- Bloquer les entrées du joueur pendant la résolution.
+
+Critères d'acceptation :
+- [ ] Après une phrase qui donne du bouclier, l'en-tête affiche la bonne valeur, puis la voit baisser à chaque attaque absorbée.
+- [ ] Les ennemis agissent un par un, avec un retour visuel sur celui qui agit.
+- [ ] Les entrées sont ignorées pendant la résolution du tour.
+- [ ] La logique n'a pas changé : avec la même graine (seed), le bot obtient exactement les mêmes résultats qu'avant la tâche.
+- [ ] Un test vérifie que le bouclier du joueur est encore présent au moment où les ennemis attaquent.
 
 ### T-012 · Installation du pipeline sur le poste d'Adam
 
