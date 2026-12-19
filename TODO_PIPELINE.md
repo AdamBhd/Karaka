@@ -94,9 +94,9 @@ Critères d'acceptation :
 
 ### T-003 · Tour en deux phases visibles (bug du bouclier)
 
-- Statut : à faire
+- Statut : en cours
 - Priorité : P1
-- Assignée à : -
+- Assignée à : implementeur
 - Dépend de : -
 - Fichiers probables : `scripts/core/combat.gd`, `scripts/ui/main.gd`, `tests/run_tests.gd`
 - Demande : `demandes/20261219-retours-playtest.md` (point 1). Adam l'a mise en tête des priorités, à faire avec T-015 (dégâts trop rapides). Décision d'Adam : le bouclier du joueur se remet à 0 au début de son tour, comme maintenant.
