@@ -51,9 +51,9 @@ Critères d'acceptation :
 
 ### T-001 · Intégration continue des tests
 
-- Statut : à faire
+- Statut : en cours
 - Priorité : P1
-- Assignée à : -
+- Assignée à : implementeur
 - Dépend de : -
 - Fichiers probables : `.github/workflows/tests.yml`
 
@@ -255,9 +255,11 @@ Critères d'acceptation :
 - [ ] Le harnais n'utilise que l'API publique de `Combat`, `RunState` et `GameState` : aucune règle du jeu dupliquée.
 - [ ] Le README explique en quelques lignes comment l'utiliser, sans parler du code.
 
+## Terminé
+
 ### T-012 · Installation du pipeline sur le poste d'Adam
 
-- Statut : à faire
+- Statut : fait (2026/12/19, sans PR : installation locale)
 - Priorité : P1
 - Assignée à : Adam
 - Dépend de : -
@@ -265,6 +267,7 @@ Critères d'acceptation :
 Contexte : le pipeline suppose plusieurs outils installés et connectés sur la machine où il tourne.
 
 À faire :
+- Lancer `powershell -ExecutionPolicy Bypass -File outils\installer-pipeline.ps1` depuis la racine du dépôt. Le script installe Claude Code, Antigravity CLI, GitHub CLI et Godot 4.6.2, et crée la commande `godot` (pour PowerShell et pour Git Bash). Il peut être relancé sans risque.
 - Claude Code installé et connecté, lancé à la racine du dépôt.
 - Antigravity CLI (`agy`) installé et connecté (compte Google, ou clé API Gemini). Vérifier qu'un appel non interactif fonctionne sous Windows : `agy -p "Dis bonjour"`. Si l'appel reste bloqué, essayer depuis WSL ou Git Bash. Sinon, l'orchestrateur remplace les rôles Gemini par un sous-agent Claude Sonnet (voir `CLAUDE.md`).
 - Régler `agy` sur Gemini Helium avec le niveau de réflexion élevé (menu `/model`, ou le champ `model` de `~/.gemini/antigravity-cli/settings.json`). Dans ses permissions, autoriser l'écriture seulement dans `rapports/` (et `TODO_PIPELINE.md` pour l'analyste).
@@ -275,7 +278,3 @@ Contexte : le pipeline suppose plusieurs outils installés et connectés sur la 
 Critères d'acceptation :
 - [ ] `claude`, `agy -p`, `godot --version` et `gh auth status` fonctionnent dans le même terminal.
 - [ ] `agy` utilise Gemini Helium en réflexion élevée, et lit les images.
-
-## Terminé
-
-(Aucune tâche pour l'instant.)
